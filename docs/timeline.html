@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<!--
+  OpenMCI – Open Microcontroller IDE
+  Copyright (C) 2026 Fabian Schmid
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenMCI – Timeline bis zum Endziel</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #677085; --line: #d9dde5;
+    --done: #2e9d5b; --active: #d98a00; --next: #2f6fde; --planned: #9aa3b5; --goal: #8a3ffc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1d2129; --text: #e6e9ef; --muted: #98a1b3; --line: #313744;
+      --done: #4cc47d; --active: #f0a52a; --next: #5b92f5; --planned: #6b7487; --goal: #a874ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  h2 { font-size: 17px; margin: 36px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+
+  /* Fortschritt */
+  .progress { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); margin: 10px 0 8px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+  /* Als Nächstes */
+  .next-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .next-card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--next);
+    border-radius: 10px; padding: 14px 16px; }
+  .next-card .n { font-size: 12px; color: var(--next); font-weight: 600; }
+  .next-card b { display: block; margin: 2px 0 4px; }
+  .next-card p { margin: 0; font-size: 13px; color: var(--muted); }
+
+  /* Filter */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .filters button { border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 999px; padding: 5px 14px; cursor: pointer; font: inherit; font-size: 13px; }
+  .filters button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+  /* Timeline */
+  .timeline { position: relative; padding-left: 34px; }
+  .timeline::before { content: ""; position: absolute; left: 11px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
+  .phase { margin: 26px 0 10px; font-weight: 700; font-size: 14px; letter-spacing: .03em;
+    text-transform: uppercase; color: var(--muted); position: relative; }
+  .phase:first-child { margin-top: 0; }
+  .item { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 16px; margin: 0 0 10px; cursor: pointer; }
+  .item::before { content: ""; position: absolute; left: -29px; top: 15px; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--c); border: 3px solid var(--bg); }
+  .item.done   { --c: var(--done); }
+  .item.active { --c: var(--active); }
+  .item.next   { --c: var(--next); border-color: var(--next); }
+  .item.planned{ --c: var(--planned); }
+  .item.planned .head b { color: var(--muted); }
+  .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .head .id { font: 600 12px Consolas, monospace; color: var(--muted); min-width: 44px; }
+  .head b { flex: 1; }
+  .tag { font-size: 12px; padding: 1px 9px; border-radius: 999px; color: #fff; background: var(--c); white-space: nowrap; }
+  .details { display: none; margin-top: 10px; font-size: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  .item.open .details { display: block; }
+  .details dt { font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; margin-top: 6px; }
+  .details dd { margin: 2px 0 0; }
+  .today { position: relative; margin: 18px 0; color: var(--active); font-weight: 700; font-size: 13px; }
+  .today::before { content: ""; position: absolute; left: -31px; top: 4px; width: 18px; height: 12px;
+    background: var(--active); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .goal { position: relative; background: linear-gradient(135deg, var(--goal), #4f6bff); color: #fff;
+    border-radius: 12px; padding: 18px 20px; margin-top: 26px; }
+  .goal::before { content: "★"; position: absolute; left: -34px; top: 14px; width: 26px; height: 26px;
+    line-height: 26px; text-align: center; border-radius: 50%; background: var(--goal); color: #fff; font-size: 14px; }
+  .goal h3 { margin: 0 0 6px; }
+  .goal ul { margin: 6px 0 0; padding-left: 20px; }
+  footer { margin-top: 40px; font-size: 12px; color: var(--muted); }
+  code { font-family: Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OpenMCI – Timeline</h1>
+  <p class="sub">Vom heutigen Stand bis zum Endziel. Klick auf einen Punkt zeigt Umfang und Abnahme. Stand: <span id="stand"></span></p>
+
+  <div class="progress">
+    <b id="progress-text"></b>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <h2>Die nächsten Schritte</h2>
+  <div class="next-grid" id="next"></div>
+
+  <h2>Timeline</h2>
+  <div class="filters" id="filters"></div>
+  <div class="timeline" id="timeline"></div>
+
+  <footer>Quelle: <code>docs/ROADMAP.md</code>, <code>docs/DEVELOPMENT_STATUS.md</code>, <code>docs/TARGET_ARCHITECTURE.md</code>.
+    Zum Aktualisieren den Block <code>DATEN</code> in dieser Datei anpassen.</footer>
+</main>
+
+<script>
+/* ===================== DATEN – hier pflegen =====================
+   status: "done" (erledigt), "active" (in Arbeit), "next" (als Nächstes), "planned" (geplant)
+   next:   Reihenfolge in «Die nächsten Schritte» (1, 2, 3 …), sonst weglassen
+*/
+const STAND = "5. Dezember 2026";
+
+const MILESTONES = [
+  { id: "0.5.0", title: "Ausgangsbasis: lokale Windows-App", status: "done", date: "30.11.2026",
+    scope: "Tauri-App mit Arduino-Builds, Projektordnern, Geräteverwaltung und Live-Ansicht. Soll-Ist-Abgleich aller 50 Anforderungen." },
+  { id: "0.5.1", title: "Fixierte Werkzeugversionen", status: "done", date: "30.11.2026",
+    scope: "Arduino-CLI- und Boardpaket-Version pro Boardfamilie im Projekt festlegbar." },
+  { id: "0.6.0", title: "Seitenleiste und automatische Includes", status: "done", date: "30.11.2026",
+    scope: "Einklappbare Seitenleiste, Bibliotheken aus dem Katalog automatisch auflösen." },
+  { id: "0.6.1", title: "Gerätestatus und Include-Übersicht", status: "done", date: "30.11.2026",
+    scope: "Aktueller COM-Port je Gerät, Prüfbefund für Header im Editor (grün / orange / rot)." },
+  { id: "0.6.2", title: "Gerätezuordnung über USB-Identität", status: "done", date: "30.11.2026",
+    scope: "Registrierte Boards werden über USB-Seriennummer oder Basis-MAC wiedererkannt." },
+  { id: "UI", title: "Geräteliste, fester ESP, Versionen, neue Oberfläche", status: "done", date: "03.12.2026",
+    scope: "devices.json, fester ESP pro Sketch, Versionsnotizen mit Vergleich, zentrale Pin-Daten, IDE-Oberfläche mit Hell/Dunkel.",
+    test: "32 JS- und 26 Rust-Tests. In der echten App mit ESP noch nicht bedient." },
+  { id: "P0.5a", title: "Parallele Werkzeugversionen und ESP-IDF-Gerüst", status: "done", date: "05.12.2026",
+    scope: "Mehrere Arduino-Umgebungen unter .toolchain/envs, mehrere ESP-IDF-Versionen, Framework-Wahl im Projekt, IDF-Build mit Archiv.",
+    test: "Ohne installiertes ESP-IDF nur mit Unit-Tests geprüft." },
+];
+
+const PHASES = [
+  { name: "P0 · Daten, Firmware und Werkzeugkette", items: [
+    { id: "P0.1", title: "Projektdatei vor Datenverlust schützen", status: "done",
+      scope: "Unbekannte Felder der Projekt-JSON bleiben beim Speichern erhalten, Fremdänderungen werden erkannt.",
+      test: "Altprojekt lädt, Root-Daten bleiben erhalten." },
+    { id: "P0.2", title: "Firmware-Archiv mit Hashes", status: "done",
+      scope: "Erfolgreiche Builds werden mit Quellen, Firmware, Manifest und SHA-256 archiviert.",
+      test: "Echte Uno- und XIAO-Builds geprüft. Fehlbuild landet nie im Archiv." },
+    { id: "P0.3", title: "Letzte Firmware wiederherstellen", status: "done",
+      scope: "Letzter bestätigter Upload je Gerät. Beim Verlassen von Live: Nichts tun / Wiederherstellen / Neu laden.",
+      test: "Offen: Flash und Rückkehr am echten Board." },
+    { id: "P0.4", title: "USB-Neuanschlüsse erkennen", status: "done",
+      scope: "Neue Ports werden erkannt und zur Registrierung angeboten. MAC-Abfrage nur mit Zustimmung.",
+      test: "Offen: Tests mit zwei Geräten, Abziehen, Offline-Test." },
+    { id: "P0.5", title: "ESP-IDF als eigener Adapter", status: "next", next: 1,
+      scope: "Erledigt: parallele Arduino-Umgebungen, IDF-Gerüst und Oberfläche (anlegen, öffnen, Chip, bauen, flashen). Fehlt: ESP-IDF installieren und echt testen, IDF-Wiederherstellung.",
+      test: "38 Rust- und 34 JS-Tests, echte Arduino-Builds, Browser-Vorschau. Echter IDF-Build und -Flash noch offen." },
+    { id: "HW", title: "Hardware-Abnahme P0.3 / P0.4", status: "next", next: 2, check: true,
+      scope: "XIAO und Waveshare anstecken, MAC-Abfrage abbrechen, Board wechseln, Live-Test und Rückkehr, Offline-Test.",
+      test: "Siehe Tabelle «Offene Abnahmen am Gerät» im Entwicklungsstatus." },
+    { id: "P0.6", title: "Mehrere Firmware-Ziele pro Projekt", status: "active",
+      scope: "Mehrere Ziele in einem Projekt funktionieren bereits. Fehlt: mehrere Projektsitzungen gleichzeitig.",
+      test: "Zwei unabhängige Ziele und Projekte behalten Dateien, Pins und Dirty-State." },
+    { id: "P0.7", title: "Zentraler Bibliotheksspeicher", status: "next", next: 3,
+      scope: "Suche und Installation laufen. Fehlt: parallele Bibliotheksversionen und Auflösung pro Projekt.",
+      test: "Verschiedene Versionen parallel und offline bauen." },
+    { id: "P0.8", title: "Boarddaten aus einer Quelle, Sprachdienst", status: "active",
+      scope: "Pin-Daten zentral in board-pins.json. Fehlt: Versionierung, Sprachdienst für mehrere Dateien.",
+      test: "Board-Editor und Testfirmware nutzen dieselben Fähigkeiten." },
+  ]},
+  { name: "P1 · Hardwarekonfiguration und Diagnose", items: [
+    { id: "P1.1", title: "SVG-Import und Pin-Regeln", status: "planned",
+      scope: "Pin-Mapping per SVG, Regeln für ADC, PWM, DAC und Konflikte.", test: "Ungültige Modi gesperrt." },
+    { id: "P1.2", title: "Generierter Code in eigenen Dateien", status: "planned",
+      scope: "Generator-Ausgabe getrennt, I2C, SPI, UART, CAN optional.", test: "Manuelle und generierte Varianten bauen." },
+    { id: "P1.3", title: "FreeRTOS-Vorlagen und Tasks", status: "planned",
+      scope: "Zyklische und FreeRTOS-Vorlagen, Task- und Variablenübersicht.", test: "Drei Task-Typen am Board prüfen." },
+    { id: "P1.4", title: "Live-I/O und Forcing", status: "planned",
+      scope: "Farbstatus, echte Auflösung, Diagnose-Runtime, zeitbegrenztes Forcing.", test: "PWM und DAC messen." },
+  ]},
+  { name: "P2 · Professionelle Funktionen", items: [
+    { id: "P2.1", title: "Build-Profile und Speicheransicht", status: "planned",
+      scope: "Profile, Flags, Clean Build, Flash/RAM- und Partitionsansicht." },
+    { id: "P2.2", title: "Lokales Git in der App", status: "planned",
+      scope: "Diff, Commit, Branch, Merge. Push/Pull nur auf ausdrücklichen Wunsch." },
+    { id: "P2.3", title: "ESP-NOW, Plotter, Debugger", status: "planned",
+      scope: "ESP-NOW-Beziehungen, Task-Metriken, Signalrekorder, JTAG." },
+    { id: "P2.4", title: "Projektdokumentation erzeugen", status: "planned",
+      scope: "Doku aus Projekt-, Geräte-, Pin- und Build-Daten." },
+  ]},
+  { name: "P3 · Komfort und Erweiterbarkeit", items: [
+    { id: "P3.1", title: "Tabs, Layouts, Terminal, Sprachen", status: "planned",
+      scope: "Geteilte Ansichten, speicherbare Layouts, Mehrmonitor, Deutsch/Englisch." },
+    { id: "P3.2", title: "Vorlagen und Plugins", status: "planned",
+      scope: "Plugin-Schnittstelle mit Berechtigungen, Controller-Zuordnung für Live-I/O." },
+    { id: "P3.3", title: "Signierte Updates", status: "planned",
+      scope: "Optionale Release-Kanäle, manuelle Installation bleibt." },
+  ]},
+  { name: "P4 · Erweiterungen", items: [
+    { id: "P4.1", title: "OTA, grafische Programmierung, Simulation", status: "planned",
+      scope: "OTA, Komponenten-Konfigurator, grafische Programmierung, virtuelle Simulation." },
+    { id: "P4.2", title: "Weitere Chips, Sprachen, Systeme", status: "planned",
+      scope: "Weitere Architekturen, MicroPython/Rust, Linux und macOS." },
+    { id: "P4.3", title: "Lizenz und Veröffentlichung", status: "planned",
+      scope: "Lizenzprüfung, GPL-3.0-or-later, GitHub erst nach ausdrücklicher Freigabe." },
+  ]},
+];
+
+const GOAL = {
+  title: "Endziel: OpenMCI 1.0",
+  text: "Eine moderne, modulare Entwicklungsumgebung für Mikrocontroller – Arduino IDE, Profi-Embedded-Werkzeuge und SPS-Umgebung in einem.",
+  points: ["Mehrere Mikrocontroller und Frameworks (Arduino, ESP-IDF) in einem Projekt",
+           "Grafischer Board-Designer mit geprüften Pin-Regeln",
+           "Live-Diagnose, Forcing, Plotter und Debugger",
+           "Firmware-Versionen mit sicherer Rückkehr",
+           "Läuft lokal und offline"],
+};
+/* =================== Ende DATEN =================== */
+
+const LABEL = { done: "Erledigt", active: "In Arbeit", next: "Als Nächstes", planned: "Geplant" };
+const ORDER = ["done", "active", "next", "planned"];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let filter = "all";
+
+function itemHtml(it, extra = "") {
+  const det = [it.date && `<dt>Datum</dt><dd>${esc(it.date)}</dd>`,
+               it.scope && `<dt>Umfang</dt><dd>${esc(it.scope)}</dd>`,
+               it.test && `<dt>Abnahme / Prüfung</dt><dd>${esc(it.test)}</dd>`].filter(Boolean).join("");
+  return `<div class="item ${it.status}" data-status="${it.status}">
+    <div class="head"><span class="id">${esc(it.id)}</span><b>${esc(it.title)}</b>${extra}
+    <span class="tag">${LABEL[it.status]}</span></div>
+    ${det ? `<dl class="details">${det}</dl>` : ""}</div>`;
+}
+
+function render() {
+  $("stand").textContent = STAND;
+  const all = PHASES.flatMap((p) => p.items).filter((i) => !i.check);
+  const count = Object.fromEntries(ORDER.map((s) => [s, all.filter((i) => i.status === s).length]));
+  const doneShare = Math.round((count.done + count.active * 0.5) / all.length * 100);
+  $("progress-text").textContent = `Roadmap: ${count.done} von ${all.length} Paketen erledigt, ${count.active} in Arbeit (ca. ${doneShare} % des Wegs)`;
+  const colors = { done: "var(--done)", active: "var(--active)", next: "var(--next)", planned: "var(--planned)" };
+  $("bar").innerHTML = ORDER.map((s) => `<span style="width:${count[s] / all.length * 100}%;background:${colors[s]}" title="${LABEL[s]}: ${count[s]}"></span>`).join("");
+  $("legend").innerHTML = ORDER.map((s) => `<span><i class="dot" style="background:${colors[s]}"></i>${LABEL[s]} (${count[s]})</span>`).join("");
+
+  $("next").innerHTML = PHASES.flatMap((p) => p.items).filter((i) => i.next).sort((a, b) => a.next - b.next).map((i) =>
+    `<div class="next-card"><span class="n">${i.next}. ${esc(i.id)}</span><b>${esc(i.title)}</b><p>${esc(i.scope)}</p></div>`).join("");
+
+  $("filters").innerHTML = [["all", "Alle"], ...ORDER.map((s) => [s, LABEL[s]])].map(([k, l]) =>
+    `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
+
+  const show = (it) => filter === "all" || it.status === filter;
+  let html = "";
+  const ms = MILESTONES.filter(show);
+  if (ms.length) html += `<div class="phase">Bisher erreicht</div>` + ms.map((m) => itemHtml(m)).join("");
+  let todayShown = filter !== "all";
+  for (const p of PHASES) {
+    const items = p.items.filter(show);
+    if (!items.length) continue;
+    html += `<div class="phase">${esc(p.name)}</div>`;
+    for (const i of items) {
+      if (!todayShown && i.status !== "done") { html += `<div class="today">Heute · ${esc(STAND)}</div>`; todayShown = true; }
+      html += itemHtml(i);
+    }
+  }
+  if (filter === "all" || filter === "planned")
+    html += `<div class="goal"><h3>${esc(GOAL.title)}</h3>${esc(GOAL.text)}<ul>${GOAL.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>`;
+  $("timeline").innerHTML = html;
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-f]");
+  if (b) { filter = b.dataset.f; render(); return; }
+  const it = e.target.closest(".item");
+  if (it) it.classList.toggle("open");
+});
+render();
+</script>
+</body>
+</html>

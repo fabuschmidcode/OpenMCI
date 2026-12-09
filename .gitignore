@@ -1,0 +1,22 @@
+node_modules/
+.toolchain/
+/arduino-cli-download.zip
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+graphify-out/
+
+# Von OpenMCI verwaltete Projekte (bleiben nur lokal)
+/Projekte/
+
+# Lokale Einstellungen und Geheimnisse
+.claude/settings.local.json
+.env
+.env.*
+*.log
+
+# Persönliche Übersicht über alle Chats und Projekte (bleibt nur lokal)
+/Uebersicht.html
+
+# Anleitung zum Veröffentlichen (bleibt nur lokal)
+/docs/VEROEFFENTLICHEN.md

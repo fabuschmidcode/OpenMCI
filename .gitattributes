@@ -1,0 +1,4 @@
+# Auch unter Windows mit LF auschecken: der Code im Programm rechnet damit.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ico binary

@@ -1,0 +1,42 @@
+{
+  "productName": "OpenMCI",
+  "version": "0.6.2",
+  "identifier": "ch.corestudio.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "OpenMCI",
+        "width": 1150,
+        "height": 760,
+        "minWidth": 680,
+        "minHeight": 480,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "copyright": "Copyright (C) 2026 Fabian Schmid",
+    "license": "GPL-3.0-or-later",
+    "shortDescription": "The microcontroller IDE, rethought. For ESP32 and Arduino boards.",
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../.toolchain/cli/arduino-cli.exe": "tools/arduino-cli.exe",
+      "../.toolchain/cli/LICENSE.txt": "tools/arduino-cli-LICENSE.txt"
+    },
+    "targets": [
+      "nsis"
+    ]
+  }
+}

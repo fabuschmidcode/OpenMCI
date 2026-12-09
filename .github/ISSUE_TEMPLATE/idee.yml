@@ -1,0 +1,11 @@
+name: Idee vorschlagen
+description: Eine neue Funktion oder Verbesserung.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: Was soll OpenMCI können?
+      description: Beschreib am besten, welches Problem es löst.
+    validations:
+      required: true

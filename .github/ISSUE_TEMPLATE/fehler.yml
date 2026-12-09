@@ -1,0 +1,29 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gemacht, was hast du erwartet, was kam stattdessen?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version von OpenMCI
+      placeholder: 0.6.2
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: z. B. Seeed Studio XIAO ESP32-S3
+  - type: textarea
+    id: ausgabe
+    attributes:
+      label: Ausgabe
+      description: Text aus «Ausgabe» oder «Probleme». Entferne vorher WLAN-Passwörter und andere private Angaben.
+      render: text

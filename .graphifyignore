@@ -1,0 +1,7 @@
+.toolchain/
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+dist/
+graphify-out/
+package-lock.json
