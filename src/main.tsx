@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "./dialogs";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type Ref } from "react";
@@ -295,6 +296,26 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
       if (unsaved.current && !await ask("Es gibt ungespeicherte Änderungen. OpenMCI trotzdem schliessen?",
         { title: "Ungespeicherte Änderungen", kind: "warning", okLabel: "Verwerfen und schliessen", cancelLabel: "Zurück" })) event.preventDefault();
     });
+    return () => { void listening.then(stop => stop(), () => undefined); };
+  }, []);
+  // `core-studio.exe "<folder or sketch>"` opens that path, also when OpenMCI already runs.
+  const openStartPath = useRef<() => void>(undefined);
+  openStartPath.current = () => {
+    // Waits for a running job or live test; the path stays with the backend until then.
+    if (pending.current || liveRun) return void setTimeout(() => openStartPath.current?.(), 1000);
+    void run(async () => {
+      try {
+        const path = await invoke<string | null>("take_start_path");
+        if (path) await showSketch(await invoke<Sketch>("open_sketch", { path }), `${fileName(path)} geöffnet`);
+      } catch (error) {
+        setLog(`Öffnen beim Start fehlgeschlagen: ${String(error)}`);
+        setStatus(`Öffnen fehlgeschlagen: ${String(error)}`);
+      }
+    });
+  };
+  useEffect(() => {
+    openStartPath.current?.();
+    const listening = listen("start-path", () => openStartPath.current?.());
     return () => { void listening.then(stop => stop(), () => undefined); };
   }, []);
   /** Project of the library the open sketch belongs to. */

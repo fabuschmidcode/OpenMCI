@@ -4,6 +4,7 @@ Ausführlich im [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md).
 
 ## 0.7.0
 
+- Ordner oder Sketch beim Start öffnen: `core-studio.exe "<Ordner oder Datei>"` öffnet den Sketch. Läuft OpenMCI schon, öffnet das offene Fenster ihn und kommt nach vorne. Nichts wird übersetzt oder geflasht.
 - Boards mit zwei USB-Ports (z. B. Waveshare ESP32-S3): OpenMCI wählt beim Registrieren den direkten Anschluss des ESP-Chips statt des USB-Wandlers. Neuer Knopf «Echten Chip identifizieren».
 - Schnittstelle für Claude Code: Claude kann im offenen Fenster Sketches anlegen, schreiben, kompilieren und simulieren. Ab Werk ausgeschaltet.
 - FreeRTOS-Erkennung: Tasks, die eine Hilfsfunktion wie `starte(task, name, …)` startet, erscheinen jetzt einzeln als Blöcke.

@@ -57,6 +57,18 @@ Lokale Windows-IDE für Arduino-C++ auf ESP32- und klassischen Arduino-Boards.
 
 Ein Doppelklick auf `Start-OpenMCI.cmd` startet die gebaute Windows-App und bindet die lokale Toolchain aus `.toolchain` ein. Für eine installierte Kopie kann der Pfad zur EXE als Argument angegeben werden.
 
+**Ordner oder Sketch beim Start öffnen.** Andere Programme (z. B. GELIS-Tools) starten OpenMCI mit einem Pfad:
+
+```powershell
+& "$env:LOCALAPPDATA\OpenMCI\core-studio.exe" "S:\05 Projekte\Gerät\Blink"
+```
+
+- Die Programmdatei heisst `core-studio.exe` (interner Name). Das Installationsprogramm legt sie für den angemeldeten Benutzer nach `%LOCALAPPDATA%\OpenMCI\core-studio.exe`. Der selbst gebaute Stand liegt in `src-tauri\target\release\core-studio.exe`.
+- Erlaubt sind ein Sketch-Ordner (`Blink`, darin `Blink.ino`), eine Datei darin (`.ino`, `.cpp`, `.h`), ein ESP-IDF-Projektordner (öffnet `main/main.c`) oder eine Quelldatei darin. Relative Pfade gelten ab dem Arbeitsordner des aufrufenden Programms; sicherer ist ein voller Pfad. Leerzeichen und Umlaute gehen, wenn der Pfad in Anführungszeichen steht; einen Schrägstrich am Ende besser weglassen.
+- Läuft OpenMCI schon, öffnet das offene Fenster den Pfad als neuen Reiter und kommt nach vorne. Ungespeicherte Änderungen anderer Reiter bleiben erhalten. Das gilt nur für die installierte App; der Entwicklungsstand (`npm run tauri -- dev`) startet immer ein eigenes Fenster.
+- Ein ungültiger Pfad oder ein PlatformIO-Projekt ergibt eine Meldung in der Statuszeile und im Ausgabefeld.
+- OpenMCI übersetzt und flasht beim Öffnen nichts.
+
 **Ohne Starter (installierte App).** Das Installationsprogramm enthält das Arduino CLI (`tools/arduino-cli.exe`, Lizenz GPL-3.0 als `tools/arduino-cli-LICENSE.txt`, Quelle: [arduino/arduino-cli](https://github.com/arduino/arduino-cli)). OpenMCI legt seine Werkzeuge dann in `%LOCALAPPDATA%\ch.corestudio.desktop\toolchain` ab (`data`, `downloads`, `user`). `CORE_STUDIO_TOOLS_HOME` legt einen anderen Ordner fest. Fehlen Boardpakete, zeigt die Startseite «Werkzeuge einrichten». Die Seite zeigt den Stand und lädt auf Klick einmalig ESP32 4.0.0 (geprüfte Version) und/oder Arduino AVR. Danach setzt sie die Leerzeichen-Korrektur (siehe unten) und den Bibliothekskatalog. Schon installierte Boardpakete bleiben unverändert. Vor der Einrichtung lädt OpenMCI nichts herunter. Danach braucht es das Internet für neue Pakete und Bibliotheken, auch für die abschaltbare automatische Bibliotheksinstallation.
 
 Reihenfolge beim Start: Starter-Variablen → mitgeliefertes CLI → `arduino-cli` aus dem Windows-PATH.

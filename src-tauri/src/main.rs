@@ -20,6 +20,7 @@ mod profile;
 mod programs;
 mod setup;
 mod simulator;
+mod start;
 mod toolchain;
 
 use arduino::{installed_core_version, serial_ports};
@@ -1335,11 +1336,19 @@ fn main() {
     }
     let context = tauri::generate_context!();
     toolchain::configure_startup(&context);
+    // `core-studio.exe "<folder or sketch>"` opens that path, see start.rs.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let start_path = std::sync::Arc::new(start::StartPath::new(start::requested(std::env::args_os(), &cwd)));
     let mut builder = tauri::Builder::default();
     // A second start brings the running window to the front instead of opening the same
-    // projects twice. Development builds stay free to run next to an installed app.
+    // projects twice, and hands its path over. Development builds stay free to run next to
+    // an installed app.
     if !cfg!(debug_assertions) {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(path) = start::requested(args, Path::new(&cwd)) {
+                app.state::<std::sync::Arc<start::StartPath>>().set(path);
+                let _ = tauri::Emitter::emit(app, "start-path", ());
+            }
             if let Some(window) = app.get_webview_window("main") {
                 drop(window.unminimize());
                 drop(window.show());
@@ -1352,6 +1361,7 @@ fn main() {
         .manage(std::sync::Arc::new(simulator::Simulator::default()))
         .manage(std::sync::Arc::new(codehelp::CodeHelp::default()))
         .manage(std::sync::Arc::new(claude::Claude::default()))
+        .manage(start_path)
         .setup(|app| {
             let config = app.config().app.windows.first().cloned().ok_or("Das Fenster fehlt in der Konfiguration.")?;
             let handle = app.handle().clone();
@@ -1370,6 +1380,7 @@ fn main() {
             upload_idf,
             idf_installations,
             open_sketch,
+            start::take_start_path,
             save_sketch,
             files::list_sketch_files,
             files::create_sketch_file,
