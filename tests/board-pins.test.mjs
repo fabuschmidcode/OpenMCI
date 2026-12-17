@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boardPins, editable, layoutFor, modeAllowed, modeChoices, pinCode, pinLabel, pinSupports } from "../src/board-pins.ts";
+import { assignable, boardPins, editable, layoutFor, modeAllowed, modeChoices, pinCaution, pinCode, pinLabel, pinSupports } from "../src/board-pins.ts";
 import boards from "../src/boards.json" with { type: "json" };
 
 const xiao = layoutFor("xiao-esp32s3");
@@ -53,7 +53,7 @@ test("generated code keeps the existing format and adds DAC and touch", () => {
 
 test("rejects modes the pin does not support", () => {
   assert.match(pinCode({ 34: { mode: "output", name: "" } }, "esp32-devkit-v1").error, /nicht freigegeben/);
-  assert.match(pinCode({ 3: { mode: "input", name: "" } }, "xiao-esp32s3").error, /nicht freigegeben/);
+  assert.match(pinCode({ 19: { mode: "input", name: "" } }, "xiao-esp32s3").error, /nicht freigegeben/);
   assert.match(pinCode({ 4: { mode: "input", name: "" } }, "esp32").error, /keine Pinbelegung/);
 });
 
@@ -62,4 +62,21 @@ test("warns about ADC2 with radio and about strapping pins", () => {
   assert.ok(code.warnings.some(text => text.includes("ADC2") && text.includes("ESP-NOW")));
   assert.ok(code.warnings.some(text => text.startsWith("GPIO 12")));
   assert.deepEqual(pinCode({ 32: { mode: "analog", name: "Poti" } }, "esp32-devkit-v1").warnings, []);
+});
+
+test("safe pins leave out strapping and UART pins, which stay usable on request", () => {
+  assert.deepEqual(xiao.headers.flat().filter(pin => typeof pin === "number" && assignable(xiao, pin, true)), [1, 2, 4, 5, 6, 9, 8, 7]);
+  assert.match(pinCaution(xiao, 3), /Strapping/);
+  assert.match(pinCaution(xiao, 43), /Serielle/);
+  assert.ok(assignable(xiao, 3, false) && assignable(xiao, 44, false));
+  assert.equal(pinCaution(xiao, 4), undefined);
+  // Strapping pins of the first ESP32 are free pins with a note: not safe, but usable.
+  assert.ok(!assignable(devkit, 12, true) && assignable(devkit, 12, false));
+  assert.ok(assignable(devkit, 34, true), "input-only is a limit, not a risk");
+  const waveshare = layoutFor("waveshare-n8r8");
+  assert.match(pinCaution(waveshare, 46), /LOW/);
+  for (const blocked of [19, 20, 35, 36, 37]) assert.ok(!assignable(waveshare, blocked, false), `GPIO ${blocked}`);
+  const code = pinCode({ 3: { mode: "input", name: "Taste" } }, "xiao-esp32s3");
+  assert.equal(code.error, undefined);
+  assert.ok(code.warnings.some(text => text.startsWith("GPIO 3 (TASTE)")));
 });

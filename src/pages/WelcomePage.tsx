@@ -41,11 +41,6 @@ export function WelcomePage({ busy, groups, toolsMissing, newProject, openProjec
         <span aria-hidden="true">·</span>
         <button className="include-link" disabled={busy} onClick={() => openSetup()}>{t("Werkzeuge")}</button>
       </p>
-      <ul className="shortcut-list">
-        <li><kbd>Ctrl</kbd>+<kbd>R</kbd> {t("Kompilieren")}</li>
-        <li><kbd>Ctrl</kbd>+<kbd>U</kbd> {t("Hochladen")}</li>
-        <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> {t("Serieller Monitor")}</li>
-      </ul>
     </div>
   </div>;
 }

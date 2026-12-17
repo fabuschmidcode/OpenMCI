@@ -2,11 +2,18 @@
 
 Ausführlich im [Entwicklungsstatus](docs/DEVELOPMENT_STATUS.md).
 
-## Noch nicht veröffentlicht
+## 0.7.0
 
+- Boards mit zwei USB-Ports (z. B. Waveshare ESP32-S3): OpenMCI wählt beim Registrieren den direkten Anschluss des ESP-Chips statt des USB-Wandlers. Neuer Knopf «Echten Chip identifizieren».
+- Schnittstelle für Claude Code: Claude kann im offenen Fenster Sketches anlegen, schreiben, kompilieren und simulieren. Ab Werk ausgeschaltet.
+- FreeRTOS-Erkennung: Tasks, die eine Hilfsfunktion wie `starte(task, name, …)` startet, erscheinen jetzt einzeln als Blöcke.
+- Pins aus dem Code: Der Pin-Designer zeigt von selbst, welche Pins ein Sketch als Eingang, Ausgang usw. benutzt. Ein Klick übernimmt sie in die Pinbelegung. Claude Code trägt sie mit `set_pins` selbst ein.
+- Rückfragen wie «Löschen?» erscheinen in einem eigenen Dialog im Stil von OpenMCI statt im Windows-Fenster.
+- Projekte: Der ESP lässt sich direkt auf der Sketch-Karte zuordnen. Vergleich und «Alle Sketches auf einmal» sind einklappbar.
 - Neuer Name: Die App heisst jetzt OpenMCI, vorher Core Studio.
 - Simulator: ESP32-, ESP32-S3- und ESP32-C3-Programme laufen ohne Board.
 - FreeRTOS: Tasks in eigenen Blöcken programmieren, ihre Abfolge als Baukasten zusammenstellen und den Gesamtcode ansehen.
+- FreeRTOS-Erkennung: Fertige FreeRTOS-Programme (Arduino und ESP-IDF) erscheinen beim Öffnen von selbst als Blöcke, mit Abfolge und Verbindungen.
 - Schreibhilfe: Vorschläge, Fehler beim Tippen, Sprung zur Definition, Umbenennen und Ordnen.
 - Bauteile: 16 gängige Bauteile mit Verkabelung und einfachen Befehlen.
 - Update über WLAN für ESP32-Boards.

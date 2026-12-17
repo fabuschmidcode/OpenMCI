@@ -26,6 +26,7 @@ void loop() {
   delay(200);
 }
 `;
+const emptySketch = "void setup() {\n\n}\n\nvoid loop() {\n\n}\n";
 const receiver = blink.replace("Sender", "Empfänger").replace("TASTER = 2", "LED = 3");
 const root = "C:\\OpenMCI\\Projekte";
 const sketchFile = (project: string, sketch: string) => `${root}\\${project.replaceAll("/", "\\")}\\Sketches\\${sketch}\\${sketch}.ino`;
@@ -33,7 +34,67 @@ const remote = "ESP-Projekte/Funk/ESP-Now Fernsteuerung";
 const senderPath = sketchFile(remote, "Sender");
 const receiverPath = sketchFile(remote, "Empfaenger");
 const debugPath = sketchFile(remote, "Debug");
-const files: Record<string, string> = { [senderPath]: blink, [receiverPath]: receiver, [debugPath]: blink };
+const rtosPath = sketchFile("Wetterstation", "Innen");
+// FreeRTOS written by hand, for the view that recognises it.
+const rtosSketch = `#include <Arduino.h>
+
+QueueHandle_t messwerte;
+SemaphoreHandle_t i2cFrei;
+TaskHandle_t alarmTask = NULL;
+const int SUMMER = 4;
+const int TASTER = D1;
+
+// Liest den Sensor und gibt den Wert weiter.
+void messen(void *parameter) {
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    float wert = 0;
+    if (xSemaphoreTake(i2cFrei, portMAX_DELAY)) {
+      wert = analogRead(1) / 100.0;
+      xSemaphoreGive(i2cFrei);
+    }
+    xQueueSend(messwerte, &wert, 0);
+    if (wert > 30) xTaskNotifyGive(alarmTask);
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(500));
+  }
+}
+
+void anzeigen(void *parameter) {
+  float wert;
+  for (;;) {
+    if (xQueueReceive(messwerte, &wert, portMAX_DELAY) == pdTRUE) Serial.println(wert);
+  }
+}
+
+void alarm(void *parameter) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    digitalWrite(2, HIGH);
+  }
+}
+
+// Startet einen Task und meldet, wenn das nicht geht.
+void starte(TaskFunction_t task, const char *name, int prioritaet) {
+  if (xTaskCreate(task, name, 4096, NULL, prioritaet, NULL) != pdPASS) Serial.println(name);
+}
+
+void setup() {
+  Serial.begin(115200);
+  messwerte = xQueueCreate(10, sizeof(float));
+  i2cFrei = xSemaphoreCreateMutex();
+  pinMode(SUMMER, OUTPUT);
+  pinMode(TASTER, INPUT_PULLUP);
+  starte(anzeigen, "Anzeige", 1);
+  xTaskCreate(alarm, "Alarm", 2048, NULL, 3, &alarmTask);
+  delay(200);
+  xTaskCreatePinnedToCore(messen, "Messen", 4096, NULL, 2, NULL, 1);
+}
+
+void loop() {
+  delay(1000);
+}
+`;
+const files: Record<string, string> = { [rtosPath]: rtosSketch,  [senderPath]: blink, [receiverPath]: receiver, [debugPath]: blink };
 // localStorage "mock-tools" = "missing" (no board package) or "nocli" shows the setup on the start page.
 const toolMode = localStorage.getItem("mock-tools");
 let tools: Args = { source: "bundled", cli: toolMode === "nocli" ? null : "1.6.0", cliError: toolMode === "nocli" ? "Arduino CLI wurde nicht gefunden." : null,
@@ -47,7 +108,7 @@ const groups: Args[] = localStorage.getItem("mock-library") === "empty" ? [] : [
     { name: "Empfaenger", path: receiverPath, board: "esp32-devkit-v1", device: "dev-rx" },
     { name: "Sender", path: senderPath, board: "xiao-esp32s3", device: "dev-tx" },
   ] },
-  { name: "Wetterstation", versions: [], targets: [{ name: "Aussen", path: sketchFile("Wetterstation", "Aussen"), board: "xiao-esp32s3", device: null }] },
+  { name: "Wetterstation", versions: [], targets: [{ name: "Aussen", path: sketchFile("Wetterstation", "Aussen"), board: "xiao-esp32s3", device: null }, { name: "Innen", path: rtosPath, board: "xiao-esp32s3", device: null }] },
 ];
 let folders = groups.length ? ["Arduino-Projekte", "ESP-Projekte", "ESP-Projekte/Funk"] : [];
 const within = (item: string, folder: string) => item === folder || item.startsWith(`${folder}/`);
@@ -70,6 +131,7 @@ const settings: Record<string, Args> = {
     version: 1, board: "xiao-esp32s3", pins: {}, xiaoPins: { 2: { mode: "pullup", name: "Taster" }, 4: { mode: "output", name: "Status-LED" }, 5: { mode: "analog", name: "Poti" } },
     layouts: [], activeLayout: "", arduinoTools: {}, device: "dev-tx",
   },
+  [rtosPath]: { version: 1, board: "xiao-esp32s3", pins: {}, xiaoPins: {}, layouts: [], activeLayout: "", arduinoTools: {} },
   [receiverPath]: { version: 1, board: "esp32-devkit-v1", pins: { 25: { mode: "dac", name: "Motor" } }, xiaoPins: {}, layouts: [], activeLayout: "", arduinoTools: {}, device: "dev-rx" },
 };
 let devices: Args[] = [
@@ -179,6 +241,8 @@ async function command(cmd: string, args: Args): Promise<unknown> {
     case "list_ports": await delay(150); return ports;
     case "usb_port_snapshot": return ports.map(port => port.address);
     case "load_devices": return devices;
+    case "list_printers": return ["Microsoft Print to PDF", "Brother PT-P700"];
+    case "print_label": return null;
     case "save_devices": devices = args.devices; return null;
     case "list_sketch_files": { const folder = folderOf(args.path); return Object.keys(files).filter(file => folderOf(file) === folder)
       .map(file => ({ name: file.slice(folder.length + 1), path: file, main: file === mainOf(file) })).sort((a, b) => Number(b.main) - Number(a.main)); }
@@ -201,9 +265,13 @@ async function command(cmd: string, args: Args): Promise<unknown> {
       : [{ path: "C:\\Espressif\\frameworks\\esp-idf-v5.3.1", version: "5.3.1" }, { path: "C:\\Espressif\\frameworks\\esp-idf-v5.1.4", version: "5.1.4" }];
     case "compile_idf": case "upload_idf": await delay(900);
       return { success: true, stdout: "Project build complete.\nFirmware-Build gespeichert: C:\\Demo\\Firmware-Builds\\1-.tmpDemo", stderr: "" };
-    case "create_sketch": return { path: args.location, source: blink, framework: "arduino" };
+    case "create_sketch": return { path: args.location, source: emptySketch, framework: "arduino" };
     case "project_settings": return settings[mainOf(args.path)] ?? { version: 1, board: "", pins: {}, xiaoPins: {}, layouts: [], activeLayout: "", arduinoTools: {} };
-    case "save_project_settings": settings[mainOf(args.path)] = args.settings; return null;
+    case "save_project_settings": {
+      settings[mainOf(args.path)] = args.settings;
+      for (const group of groups) for (const target of group.targets) if (target.path === mainOf(args.path)) target.device = args.settings.device ?? null;
+      return null;
+    }
     case "save_sketch": files[args.path] = args.source; return null;
     case "library_folder": return root;
     case "list_project_groups": return structuredClone(groups);
@@ -265,11 +333,11 @@ async function command(cmd: string, args: Args): Promise<unknown> {
       }
       const group = groupOf(args.group)!;
       const path = sketchFile(group.name, args.target);
-      files[path] = blink;
+      files[path] = emptySketch;
       group.targets.push({ name: args.target, path, board: null, device: null });
       delete histories[group.name]?.working;
       if (histories[group.name]) histories[group.name].working = [...group.targets.map((target: Args) => same(target.name)).filter((change: Args) => change.sketch !== args.target), { sketch: args.target, state: "new", added: 17, removed: 0 }];
-      return { path, source: blink, framework: "arduino" };
+      return { path, source: emptySketch, framework: "arduino" };
     }
     case "discard_project_item": {
       const index = groups.findIndex(group => group.name === args.group);
@@ -355,12 +423,21 @@ async function command(cmd: string, args: Args): Promise<unknown> {
       const [ok, cancel] = buttons?.OkCancelCustom ?? (buttons === "YesNo" ? ["Yes", "No"] : buttons === "OkCancel" ? ["Ok", "Cancel"] : ["Ok", "Ok"]);
       return ok === cancel ? (window.alert(String(args.message)), ok) : window.confirm(String(args.message)) ? ok : cancel;
     }
-    case "plugin:app|version": return "0.6.2";
+    // In the console, claudeCall("status") plays a call of Claude Code and shows the answer.
+    case "claude_access": return "C:\\OpenMCI\\core-studio.exe";
+    case "claude_reply": claudeCalls.get(args.id)?.(args); claudeCalls.delete(args.id); return null;
+    case "plugin:app|version": return "0.7.0";
     case "plugin:dialog|open": return senderPath;
     case "plugin:dialog|save": return "C:\\Users\\Demo\\Documents\\hallo_idf";
     default: return null;
   }
 }
+
+const claudeCalls = new Map<number, (answer: Args) => void>();
+(window as any).claudeCall = (tool: string, args: Args = {}) => new Promise(resolve => {
+  claudeCalls.set(++lastId, resolve);
+  emit("claude-call", { id: lastId, tool, arguments: args });
+});
 
 (window as any).__TAURI_INTERNALS__ = {
   invoke: (cmd: string, args: Args = {}) => command(cmd, args),

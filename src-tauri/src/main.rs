@@ -6,6 +6,7 @@
 
 mod addons;
 mod arduino;
+mod claude;
 mod codehelp;
 mod extensions;
 mod files;
@@ -31,7 +32,8 @@ use std::{
 };
 use tauri::Manager;
 
-const BLINK: &str = include_str!("../../examples/Blink/Blink.ino");
+/// What a new sketch starts with. Anything more comes from a template.
+const EMPTY_SKETCH: &str = "void setup() {\n\n}\n\nvoid loop() {\n\n}\n";
 
 #[derive(Serialize)]
 struct Sketch {
@@ -232,6 +234,124 @@ fn save_png(path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
     write_atomic(&path, folder, &bytes)
 }
 
+/// Lists the installed printers and prints a label through the Windows driver of a tape printer.
+/// The printer name, the tape and the image path reach the script as environment variables only.
+#[cfg(windows)]
+const PRINT_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+  Add-Type -AssemblyName System.Drawing
+  if (-not $env:OPENMCI_LABEL) {
+    [System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [Console]::Out.WriteLine($_) }
+    exit 0
+  }
+  $image = [System.Drawing.Image]::FromFile($env:OPENMCI_LABEL)
+  $doc = New-Object System.Drawing.Printing.PrintDocument
+  $doc.PrinterSettings.PrinterName = $env:OPENMCI_PRINTER
+  if (-not $doc.PrinterSettings.IsValid) { throw "Den Drucker «$($env:OPENMCI_PRINTER)» gibt es nicht." }
+  $doc.DocumentName = 'OpenMCI Etikett'
+  $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+  $name = "$($env:OPENMCI_TAPE) mm"
+  $known = $doc.PrinterSettings.PaperSizes | Where-Object { $_.PaperName -eq $name } | Select-Object -First 1
+  if (-not $known) { throw "Der Drucker kennt kein Band mit $name. Wähle eine andere Bandbreite oder speichere das Etikett als PNG." }
+  $doc.DefaultPageSettings.PaperSize = $known
+  # The tape is as long as the picture plus what the printer cannot print at both ends.
+  $lost = $known.Height - $doc.DefaultPageSettings.PrintableArea.Height
+  $paper = New-Object System.Drawing.Printing.PaperSize
+  $paper.RawKind = $known.RawKind
+  $paper.PaperName = $known.PaperName
+  $paper.Width = $known.Width
+  $paper.Height = [int][Math]::Ceiling($image.Width / 1.8 + $lost)
+  $doc.DefaultPageSettings.PaperSize = $paper
+  $doc.DefaultPageSettings.Landscape = $true
+  $doc.add_PrintPage({
+    param($sender, $page)
+    $area = $page.Graphics.VisibleClipBounds
+    $width = $image.Width / 1.8
+    $height = $image.Height / 1.8
+    $scale = [Math]::Min(1, [Math]::Min($area.Width / $width, $area.Height / $height))
+    $width *= $scale
+    $height *= $scale
+    $page.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $page.Graphics.DrawImage($image, [single]($area.X + ($area.Width - $width) / 2), [single]($area.Y + ($area.Height - $height) / 2), [single]$width, [single]$height)
+    $page.HasMorePages = $false
+  })
+  $doc.Print()
+  $image.Dispose()
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"#;
+
+/// Runs the print script; without a label it only lists the printers.
+#[cfg(windows)]
+fn run_print_script(label: Option<(&Path, &str, u32)>) -> Result<String, String> {
+    let folder = tempfile::tempdir().map_err(describe)?;
+    let script = folder.path().join("etikett.ps1");
+    // Windows PowerShell reads a script without a byte order mark in the local code page.
+    fs::write(&script, [&[0xEF, 0xBB, 0xBF], PRINT_SCRIPT.as_bytes()].concat()).map_err(describe)?;
+    let mut command = hidden_command("powershell.exe".into());
+    command
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .env_remove("OPENMCI_LABEL");
+    if let Some((image, printer, tape)) = label {
+        command
+            .env("OPENMCI_LABEL", image)
+            .env("OPENMCI_PRINTER", printer)
+            .env("OPENMCI_TAPE", tape.to_string());
+    }
+    let output = command.output().map_err(describe)?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if reason.is_empty() { "Der Druck ist fehlgeschlagen.".into() } else { reason })
+    }
+}
+
+/// Names of the printers installed on this PC.
+#[tauri::command]
+async fn list_printers() -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        let listed = run_print_script(None)?;
+        Ok(listed.lines().map(str::trim).filter(|name| !name.is_empty()).map(String::from).collect())
+    }
+    #[cfg(not(windows))]
+    Ok(Vec::new())
+}
+
+fn check_label(printer: &str, tape: u32, bytes: &[u8]) -> Result<(), String> {
+    if printer.trim().is_empty() || printer.len() > 200 || printer.chars().any(char::is_control) {
+        return Err("Wähle einen Drucker.".into());
+    }
+    if ![6, 9, 12, 18, 24].contains(&tape) {
+        return Err("Diese Bandbreite gibt es nicht.".into());
+    }
+    if !bytes.starts_with(&PNG_SIGNATURE) || bytes.len() > 10 * 1024 * 1024 {
+        return Err("Das erzeugte Etikett ist kein gültiges PNG.".into());
+    }
+    Ok(())
+}
+
+/// Prints a label image on a tape printer. `tape` is the tape width in mm.
+#[tauri::command]
+async fn print_label(printer: String, tape: u32, bytes: Vec<u8>) -> Result<(), String> {
+    check_label(&printer, tape, &bytes)?;
+    #[cfg(windows)]
+    {
+        let folder = tempfile::tempdir().map_err(describe)?;
+        let image = folder.path().join("etikett.png");
+        fs::write(&image, &bytes).map_err(describe)?;
+        run_print_script(Some((&image, &printer, tape))).map(|_| ())
+    }
+    #[cfg(not(windows))]
+    Err("Direktes Drucken gibt es nur unter Windows. Speichere das Etikett als PNG.".into())
+}
+
 #[tauri::command]
 fn load_devices(app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
     read_devices(&devices_file(&app)?)
@@ -402,7 +522,7 @@ fn create_sketch(location: PathBuf) -> Result<Sketch, String> {
     let path = folder.join(format!("{name}.ino"));
     let parent = folder.parent().ok_or("Ungültiger Projektordner.")?;
     let staging = tempfile::tempdir_in(parent).map_err(describe)?;
-    fs::write(staging.path().join(format!("{name}.ino")), BLINK).map_err(describe)?;
+    fs::write(staging.path().join(format!("{name}.ino")), EMPTY_SKETCH).map_err(describe)?;
     // Windows rename refuses an existing target directory.
     fs::rename(staging.path(), &folder).map_err(describe)?;
     open_sketch(path)
@@ -788,7 +908,7 @@ mod tests {
         let location = root.path().join("MeineIdee.ino");
         let sketch = create_sketch(location.clone()).unwrap();
         let path = PathBuf::from(&sketch.path);
-        assert_eq!(sketch.source, BLINK);
+        assert_eq!(sketch.source, EMPTY_SKETCH);
 
         let edited = "// Lokale Änderung\n";
         save_sketch(path.clone(), edited.into(), sketch.source.clone()).unwrap();
@@ -810,6 +930,17 @@ mod tests {
         assert!(write_devices(&file, serde_json::json!({"uid":"x"}), Some(first.clone())).is_err());
         write_devices(&file, serde_json::json!([]), Some(first)).unwrap();
         assert_eq!(read_devices(&file).unwrap(), Some(serde_json::json!([])));
+    }
+
+    #[test]
+    fn label_print_needs_a_printer_a_known_tape_and_a_png() {
+        let mut image = PNG_SIGNATURE.to_vec();
+        image.extend_from_slice(b"daten");
+        assert!(check_label("Brother PT-P700", 12, &image).is_ok());
+        assert!(check_label(" ", 12, &image).is_err());
+        assert!(check_label("Drucker\nzwei", 12, &image).is_err());
+        assert!(check_label("Brother PT-P700", 13, &image).is_err());
+        assert!(check_label("Brother PT-P700", 12, b"kein png").is_err());
     }
 
     #[test]
@@ -925,7 +1056,7 @@ mod tests {
         let result = compile(path.clone(), &generic, None).unwrap();
         assert!(result.success, "{}", result.stderr);
 
-        let with_led = sketch.source.replace("// #define", "#define");
+        let with_led = include_str!("../../examples/Blink/Blink.ino").replace("// #define", "#define");
         save_sketch(path.clone(), with_led.clone(), sketch.source).unwrap();
         let firmware = tempfile::tempdir().unwrap();
         let result = compile(path.clone(), &waveshare, Some(firmware.path())).unwrap();
@@ -1198,12 +1329,29 @@ fn close_panel_window(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    // Claude Code starts the program like this, see claude.rs.
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        return claude::serve();
+    }
     let context = tauri::generate_context!();
     toolchain::configure_startup(&context);
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // A second start brings the running window to the front instead of opening the same
+    // projects twice. Development builds stay free to run next to an installed app.
+    if !cfg!(debug_assertions) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                drop(window.unminimize());
+                drop(window.show());
+                drop(window.set_focus());
+            }
+        }));
+    }
+    builder
         .manage(std::sync::Arc::new(live::Sessions::default()))
         .manage(std::sync::Arc::new(simulator::Simulator::default()))
         .manage(std::sync::Arc::new(codehelp::CodeHelp::default()))
+        .manage(std::sync::Arc::new(claude::Claude::default()))
         .setup(|app| {
             let config = app.config().app.windows.first().cloned().ok_or("Das Fenster fehlt in der Konfiguration.")?;
             let handle = app.handle().clone();
@@ -1260,6 +1408,8 @@ fn main() {
             load_devices,
             save_devices,
             save_png,
+            list_printers,
+            print_label,
             programs::library_folder,
             programs::reveal_library,
             programs::project_history,
@@ -1309,7 +1459,9 @@ fn main() {
             ota::find_wifi_boards,
             ota::upload_over_wifi,
             close_panel_window,
-            open_project_page
+            open_project_page,
+            claude::claude_access,
+            claude::claude_reply
         ])
         .build(context)
         .expect("OpenMCI konnte nicht starten")

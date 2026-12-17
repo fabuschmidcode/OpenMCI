@@ -183,3 +183,26 @@ Alles unten ist ohne Board gebaut. Am Gerät ist davon nichts geprüft.
 - **Blöcke.** Ein Sketch lässt sich normal oder mit FreeRTOS programmieren. Jeder Task ist eine Datei `task_<name>.ino`; das Arduino CLI fügt die Dateien vor dem Kompilieren selbst zusammen. Ansichten in `src/pages/RtosView.tsx`, Logik in `src/rtos.ts`. Umbenennen und Löschen läuft über `files.rs` und lässt nur Blockdateien zu.
 - **Abfolge.** Der Baukasten erzeugt `run_flow()` in `core_studio_config.h`. Es läuft als eigener Task und startet über eine markierte Zeile am Anfang von `loop()`. Sketches ohne Abfolge erzeugen denselben Code wie vorher.
 - **Verifikation.** 130 JS-Tests, 100 Rust-Tests, Clippy und TypeScript. Echter Compiler: ein Beispiel mit allen Schritt-Arten für ESP32, S3 und C3 (auf dem S3 mit allen Warnungen eingeschaltet, keine gemeldet); der Gesamtcode als eine Datei ergibt dieselbe Programmgrösse; ein absichtlicher Fehler zeigt auf Block und Zeile. Simulator: richtige Reihenfolge auf ESP32, S3 und C3. Browser-Vorschau mit Beispieldaten: anlegen, umbenennen, löschen, speichern, Abfolge ändern, Sketch wechseln, hell, dunkel und englisch. Nicht geprüft: echtes Board, Bedienung im echten App-Fenster, Ziehen mit echter Maus.
+
+## 10. Dezember 2026
+
+- **Echte App und Installer geprüft (0.6.2).** Code wurde dabei nicht geändert.
+- **Verifikation.** `npm run check` (TypeScript, JS-Tests, 100 Rust-Tests, Clippy), Release-Build und NSIS-Installer (20,7 MB).
+  - In der gebauten App mit echter Maus und Tastatur bedient, in einem Test-Projektordner (`CORE_STUDIO_PROJECTS`): Ordner anlegen, Projekt auf einen Ordner ziehen, Ordner duplizieren und umbenennen, gesperrtes Löschen bei gefülltem Ordner, Projekt über das Menü löschen (mit Rückfrage), Titelbild über den Dateidialog wählen und anzeigen, Warnung beim Schliessen mit ungespeicherten Änderungen, Kompilieren für XIAO ESP32-S3 über die lokale Toolchain («Build erfolgreich»).
+  - Installer still (`/S`) über eine vorhandene Installation ausgeführt: Programm und `tools/arduino-cli.exe` (1.6.0) liegen in `%LOCALAPPDATA%\OpenMCI`, der Eintrag unter «Apps» stimmt, die installierte App startet und schliesst sauber.
+- **Aufgefallen.**
+  - Der Installer ersetzt die Verknüpfungen «OpenMCI» im Startmenü und auf dem Desktop. Wer dort den Starter `Start-OpenMCI.cmd` verknüpft hat, verliert ihn.
+  - Als Herausgeber steht unter «Apps» «corestudio» (aus der Kennung abgeleitet; `bundle.publisher` ist nicht gesetzt).
+  - Die App lässt sich mehrfach starten; zwei Fenster können dieselben Projekte öffnen.
+  - Der Installer ist nicht signiert.
+- **Behoben.**
+  - Herausgeber: `bundle.publisher` ist «Fabian Schmid». Nach der Installation steht er unter «Apps» und in den Dateieigenschaften.
+  - Ein Fenster: Ein zweiter Start beendet sich und holt das laufende Fenster nach vorn (`tauri-plugin-single-instance`, nur im Release-Build). Geprüft mit zwei Starts der gebauten App, auch aus minimiertem Zustand; danach `npm run check` mit 131 JS-Tests, 100 Rust-Tests und Clippy.
+- **Nicht geprüft.** Installation mit Klicks durch den Assistenten, Erstinstallation auf einem PC ohne frühere Installation, Deinstallation, fremder PC, ESP32-Download über «Werkzeuge einrichten», die Seiten Konfiguration, Builds, Git, Erweiterungen und Live in der echten App, alles am Board.
+
+### FreeRTOS-Erkennung
+
+- **Umsetzung.** `src/rtos-scan.ts` liest die Quellen mit dem C++-Parser des Editors und findet Tasks, Ressourcen, Verbindungen und die Startreihenfolge. `src/pages/FoundView.tsx` zeigt sie in der Blockansicht. Der Code wird nie umgebaut: Blöcke sind Ausschnitte der offenen Datei.
+- **Verifikation.** 9 neue JS-Tests und TypeScript; dazu die vier FreeRTOS-Beispiele aus dem ESP32-Paket 4.0.0. Browser-Vorschau mit Beispieldaten: Blöcke, Abfolge, Werte ändern, tippen (auch unfertigen Code), speichern, Sprung zum Fehler, Umschalten.
+- **Grenzen.** Erkannt wird, was direkt im Quelltext steht. Tasks aus Bibliotheken oder hinter eigenen Makros fehlen.
+- **Nicht geprüft.** Gebaute App, echtes Board und ein echtes ESP-IDF-Projekt.

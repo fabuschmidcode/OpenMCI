@@ -76,6 +76,44 @@ export function editable(layout: BoardPins, pin: number) {
   return layout.editable.includes(pin);
 }
 
+/** What the boot-configuration pins of a chip need while it starts. */
+const strapping: Record<string, Record<number, string>> = {
+  "ESP32-S3": {
+    0: "Boot-Pin. Muss beim Einschalten HIGH sein, LOW startet den Download-Modus.",
+    3: "Strapping-Pin. Wählt beim Einschalten die JTAG-Quelle, beim Start am besten unbeschaltet lassen.",
+    45: "Strapping-Pin für die Flash-Spannung. Muss beim Einschalten LOW sein.",
+    46: "Strapping-Pin. Muss beim Einschalten LOW sein.",
+  },
+};
+const cautions: [RegExp, string][] = [
+  [/^Boot$/, "Boot-Pin. Muss beim Einschalten HIGH sein, LOW startet den Download-Modus."],
+  [/^Boot-Konfiguration/, "Strapping-Pin. Sein Pegel beim Einschalten bestimmt den Startmodus."],
+  [/UART|Serielle/, "Serielle Schnittstelle. Der Pin sendet beim Start Meldungen und wird für Upload und Monitor über UART gebraucht."],
+  [/JTAG/, "Debug-Anschluss (JTAG). Nur frei, solange kein Debugger angeschlossen ist."],
+  [/LED/, "Mit der eingebauten LED verbunden."],
+];
+
+/**
+ * Why a pin needs care, e.g. a level it must have while booting.
+ * Undefined for pins that always work and for pins that can never be used (USB, flash, PSRAM).
+ */
+export function pinCaution(layout: BoardPins, gpio: number): string | undefined {
+  if (editable(layout, gpio)) {
+    const note = layout.notes[gpio];
+    return note && /Strapping|UART/.test(note) ? note : undefined;
+  }
+  const reason = layout.reserved[gpio];
+  if (!reason || !layout.headers.flat().includes(gpio)) return undefined;
+  if (layout.usb.includes(gpio) || layout.noDigital.includes(gpio) || /USB|Flash|PSRAM/.test(reason)) return undefined;
+  return strapping[layout.chip]?.[gpio] ?? cautions.find(([pattern]) => pattern.test(reason))?.[1] ?? reason;
+}
+
+/** Whether a pin can be assigned: with `safeOnly` only the pins that work without any care. */
+export function assignable(layout: BoardPins, gpio: number, safeOnly: boolean) {
+  const caution = pinCaution(layout, gpio) !== undefined;
+  return safeOnly ? editable(layout, gpio) && !caution : editable(layout, gpio) || caution;
+}
+
 /** Modes offered for a pin, grouped by direction. */
 export function modeChoices(layout: BoardPins, gpio: number): Record<Direction, [Mode, string][]> {
   const inputOnly = layout.inputOnly.includes(gpio);
@@ -95,7 +133,7 @@ export function modeChoices(layout: BoardPins, gpio: number): Record<Direction, 
 }
 
 export function modeAllowed(layout: BoardPins, gpio: number, mode: Mode) {
-  return editable(layout, gpio) && [...modeChoices(layout, gpio).input, ...modeChoices(layout, gpio).output]
+  return assignable(layout, gpio, false) && [...modeChoices(layout, gpio).input, ...modeChoices(layout, gpio).output]
     .some(([choice]) => choice === mode);
 }
 
@@ -130,7 +168,8 @@ export function pinCode(pins: Pins, board: string): { text: string; error?: stri
     if (pin.mode === "analog" && layout.adc2.includes(gpio)) {
       warnings.push(`GPIO ${gpio} (${name}) nutzt ADC2. Solange WLAN oder ESP-NOW aktiv ist, liefert analogRead dort keine Werte. Nimm für Funkprojekte einen ADC1-Pin.`);
     }
-    if (layout.notes[gpio]) warnings.push(`GPIO ${gpio} (${name}): ${layout.notes[gpio]}`);
+    const note = layout.notes[gpio] ?? pinCaution(layout, gpio);
+    if (note) warnings.push(`GPIO ${gpio} (${name}): ${note}`);
     const constant = `CS_PIN_${name}`;
     declarations.push(`constexpr int ${constant} = ${gpio};`);
     if (pin.mode === "pwm") {

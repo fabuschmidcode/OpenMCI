@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import type { Device, SerialPort } from "../devices";
 import { deviceCaption } from "../device-target";
 import type { EspState } from "./StatusBar";
+import { withKeys } from "../shortcuts";
 import { Icon } from "./icons";
 
 const espBadge: Record<EspState, [string, string]> = {
@@ -52,7 +53,7 @@ export function ConnectionPanel({
         <button className={usbActive ? "danger" : "primary"} disabled={busy || (!portAddress && !usbActive)} onClick={toggleUsb}>
           <Icon name="link" size={16} />{usbActive ? t("Trennen") : t("Verbinden")}
         </button>
-        <button aria-pressed={monitorOpen} title={t("Serieller Monitor (Ctrl+Shift+M)")} onClick={toggleMonitor}>
+        <button aria-pressed={monitorOpen} title={withKeys(t("Serieller Monitor"), "monitor")} onClick={toggleMonitor}>
           <Icon name="terminal" size={16} />{t("Monitor")}
         </button>
       </div>

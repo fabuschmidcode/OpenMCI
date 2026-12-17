@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Icon } from "./ui/icons";
 import {
-  editable, filters, layoutFor, modeChoices, modes, pinCode, pinLabel, pinSupports,
-  type Capability, type Direction, type PinAssignment, type Pins,
+  assignable, editable, filters, layoutFor, modeChoices, modes, pinCaution, pinCode, pinLabel, pinSupports,
+  type Capability, type PinAssignment, type Pins,
 } from "./board-pins";
 
 export { pinCode, type PinAssignment, type Pins } from "./board-pins";
@@ -33,8 +34,10 @@ export type PinSignals = {
 
 const outputModes = new Set<PinAssignment["mode"]>(["output", "pwm", "dac"]);
 
-export function PinDesigner({ pins, change, disabled, board, applied, apply, live, switchView, tools, signals }: {
+export function PinDesigner({ pins, found, change, disabled, board, applied, apply, live, switchView, tools, signals }: {
   pins: Pins; change: (pins: Pins) => void; disabled: boolean; board: string;
+  /** Pins read from the code of the sketch; shown where nothing is assigned. */
+  found?: Pins;
   applied?: boolean; apply?: () => void; live?: (gpio: number, pin: PinAssignment) => ReactNode; switchView?: () => void; tools?: ReactNode; signals?: PinSignals;
 }) {
   const layout = layoutFor(board);
@@ -48,7 +51,8 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
   const initial = { x: (360 - width) / 2, y: 0, zoom: 100 };
   const [selected, setSelected] = useState<{ id: string; pin: string | number }>();
   const [filter, setFilter] = useState<Capability>();
-  const [directionChoice, setDirectionChoice] = useState<{ gpio: number; direction: Direction }>();
+  // Pins that need care are offered only on request; a design that already uses one starts with them shown.
+  const [safeOnly, setSafeOnly] = useState(() => !layout || !Object.keys(pins).some(key => pinCaution(layout, Number(key)) !== undefined));
   const [camera, setCamera] = useState(initial);
   const viewport = useRef<SVGSVGElement>(null);
   const pan = useRef<{ id: number; x: number; y: number; scale: number } | undefined>(undefined);
@@ -80,12 +84,14 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
   const code = live ? undefined : pinCode(pins, board);
   const gpio = typeof selected?.pin === "number" ? selected.pin : undefined;
   const assignment = gpio === undefined ? undefined : pins[gpio];
+  const read = gpio === undefined || assignment ? undefined : found?.[gpio];
   const signal = gpio === undefined ? undefined : signals?.label(gpio);
   const choices = gpio === undefined ? undefined : modeChoices(layout, gpio);
-  const direction = directionChoice?.gpio === gpio ? directionChoice?.direction
-    : assignment && (outputModes.has(assignment.mode) ? "output" : "input");
+  // The live test uses the freely assignable pins only. An assigned pin always stays editable, so it can be reset.
+  const usable = (pin: number) => live ? editable(layout, pin) : assignable(layout, pin, safeOnly) || !!pins[pin];
+  const caution = gpio === undefined || live ? undefined : pinCaution(layout, gpio);
   function update(mode?: PinAssignment["mode"], name = assignment?.name ?? "") {
-    if (gpio === undefined || !layout || !editable(layout, gpio)) return;
+    if (gpio === undefined || !layout || !usable(gpio)) return;
     const next = { ...pins };
     if (mode) next[gpio] = { mode, name };
     else delete next[gpio];
@@ -101,6 +107,7 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
 
   return <div className={live ? "designer live-designer" : "designer"}>
     <div className="board-view">
+      {!live && <label className="pin-safe"><input type="checkbox" checked={safeOnly} onChange={event => setSafeOnly(event.target.checked)} /> Nur sichere Pins verwenden</label>}
       <div className="pin-tools" aria-label="Pin-Fähigkeiten">
         {filters.map(([key, label]) => <button key={key} aria-pressed={filter === key}
           onClick={() => setFilter(filter === key ? undefined : key)}>{label}</button>)}
@@ -155,9 +162,11 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
           const x = column ? 248 : 112;
           const printed = typeof pin === "number" ? layout.printed[pin] : undefined;
           const label = pinLabel(layout, pin);
-          const assignable = typeof pin === "number" && editable(layout, pin);
+          const free = typeof pin === "number" && usable(pin);
+          const careful = free && !live && pinCaution(layout, pin as number) !== undefined;
           const carried = typeof pin === "number" ? signals?.label(pin) : undefined;
-          const active = typeof pin === "number" && !carried ? pins[pin] : undefined;
+          const active = typeof pin === "number" && !carried ? pins[pin] ?? found?.[pin] : undefined;
+          const fromCode = !!active && !pins[pin as number];
           const target = typeof pin === "number" && !!signals?.accepts?.(pin);
           const towardRight = active && outputModes.has(active.mode) ? column === 1 : column === 0;
           const color = carried ? "var(--mode-bus)" : active ? modeColor[active.mode] : undefined;
@@ -170,7 +179,6 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
               if (target) signals.place(pin as number);
               return;
             }
-            setDirectionChoice(undefined);
             setSelected({ id, pin });
           }
           return <g key={id} className="pin" role="button" tabIndex={0} aria-label={carried ? `${label}, ${carried}` : label}
@@ -186,7 +194,7 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
             onDrop={target ? event => { event.preventDefault(); signals?.place(pin as number); } : undefined}>
             {target ? <rect className="pin-row" x={column ? 234 : 4} y={y - step / 2 + 1} width="122" height={step - 2} rx="3" />
               : <rect className="pin-row" x={column ? 234 : 18} y={y - 8} width="108" height="16" rx="3" />}
-            <circle cx={x} cy={y} r={highlighted ? 6 : 5} style={{ fill: color ?? (highlighted ? "var(--pin-hl)" : assignable ? "var(--pin-free)" : "var(--pin-fixed)"),
+            <circle cx={x} cy={y} r={highlighted ? 6 : 5} style={{ fill: color ?? (highlighted ? "var(--pin-hl)" : careful ? "var(--warning)" : free ? "var(--pin-free)" : "var(--pin-fixed)"),
               stroke: highlighted ? "var(--text)" : "var(--pcb)" }} />
             <text className="pin-label" x={column ? 266 : 93} y={y + 4} textAnchor={column ? "start" : "end"} fontSize="11">
               {printed && column ? <><tspan fontWeight="700">{printed}</tspan><tspan className="pin-label-sub" fontSize="9"> · GPIO {pin}</tspan></> :
@@ -197,9 +205,9 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
               <text x={arrowX + (column ? 4 : -4)} y={y + 4} textAnchor={column ? "start" : "end"} style={{ fill: color }} fontSize={14} fontWeight="600">{carried}</text>
             </>}
             {active && <>
-              <title>{active.name || label} · {modes[active.mode]}</title>
+              <title>{active.name || label} · {modes[active.mode]}{fromCode ? " · aus dem Code gelesen" : ""}</title>
               <path d={`M ${2 * arrowX - tip} ${y} H ${tip} M ${tip + (towardRight ? -5 : 5)} ${y - 4} L ${tip} ${y} L ${tip + (towardRight ? -5 : 5)} ${y + 4}`}
-                style={{ stroke: color }} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                style={{ stroke: color }} strokeWidth="2.8" strokeDasharray={fromCode ? "5 4" : undefined} strokeLinecap="round" strokeLinejoin="round" fill="none" />
               {active.mode === "pullup" && <path d={`M ${arrowX} ${y - 1} v -8 m -3 3 l 3 -3 l 3 3`}
                 style={{ stroke: color }} strokeWidth="2.3" fill="none" />}
               <text x={arrowX + (column ? 13 : -13)} y={y + 4}
@@ -218,32 +226,41 @@ export function PinDesigner({ pins, change, disabled, board, applied, apply, liv
       </svg>
       </div>
       <div className="pin-legend" aria-label="Farblegende">
-        {[...legend, ...signals ? [["var(--mode-bus)", "Anschluss"]] : []].map(([color, text]) => <span key={text}><i style={{ background: color }} />{text}</span>)}
+        {[...legend, ...safeOnly || live ? [] : [["var(--warning)", "mit Vorsicht"]], ...signals ? [["var(--mode-bus)", "Anschluss"]] : []].map(([color, text]) => <span key={text}><i style={{ background: color }} />{text}</span>)}
       </div>
     </div>
     <div className="pin-inspector">
       {tools}
-      <h2>{selected ? (gpio === undefined ? selected.pin : pinLabel(layout, gpio)) : "Pin auswählen"}</h2>
+      <div className="pin-head">
+        <h2>{selected ? (gpio === undefined ? selected.pin : pinLabel(layout, gpio)) : "Pin auswählen"}</h2>
+        {gpio !== undefined && !signal && usable(gpio) && <button className="pin-reset" disabled={disabled || !assignment}
+          title="Pin zurücksetzen" aria-label="Pin zurücksetzen" onClick={() => update()}><Icon name="refresh" size={15} /></button>}
+      </div>
       {selected && <p>{filters.filter(([key]) => pinSupports(layout, selected.pin, key)).map(([, label]) => label).join(" · ") || "Signal zur Anzeige"}
         {gpio !== undefined && layout.adc2.includes(gpio) && " · ADC2 (nicht mit WLAN/ESP-NOW)"}</p>}
-      {gpio !== undefined && layout.notes[gpio] && <p className="pin-note">{layout.notes[gpio]}</p>}
+      {gpio !== undefined && (layout.notes[gpio] ?? caution) && <p className="pin-note">{layout.notes[gpio] ?? caution}</p>}
+      {read && <p className="pin-read">Aus dem Code gelesen: <strong>{modes[read.mode]}</strong>{read.name && <> <code>{read.name}</code></>}
+        {gpio !== undefined && usable(gpio) && <button disabled={disabled} onClick={() => update(read.mode, read.name)}>Übernehmen</button>}</p>}
       {gpio !== undefined && signal ? <>
         <p>Belegt mit {signal}.</p>
         <button disabled={disabled} onClick={() => signals?.release(gpio)}>Pin freigeben</button>
-      </> : gpio !== undefined && choices && editable(layout, gpio) ? <>
-        <div className="pin-modes" aria-label="Pin-Richtung">
-          <button disabled={disabled} aria-pressed={direction === "input"} onClick={() => setDirectionChoice({ gpio, direction: "input" })}>Eingang</button>
-          {choices.output.length > 0 && <button disabled={disabled} aria-pressed={direction === "output"} onClick={() => setDirectionChoice({ gpio, direction: "output" })}>Ausgang</button>}
-          {(assignment || direction) && <button disabled={disabled} onClick={() => { update(); setDirectionChoice(undefined); }}>Pin Reset</button>}
+      </> : gpio !== undefined && choices && usable(gpio) ? <>
+        <div className="pin-choice">
+          {([["input", "Eingang"], ["output", "Ausgang"]] as const).map(([direction, title]) => <div key={direction} className="pin-choice-row">
+            <span>{title}</span>
+            <div className="pin-types" aria-label={title}>
+              {choices[direction].length ? choices[direction].map(([mode, label]) =>
+                <button key={mode} disabled={disabled} aria-pressed={assignment?.mode === mode} onClick={() => update(mode)}>{label}</button>)
+                : <em>nicht möglich</em>}
+            </div>
+          </div>)}
         </div>
-        {direction ? <div className="pin-types" aria-label="Pin-Typ">
-          {choices[direction].map(([mode, label]) =>
-            <button key={mode} disabled={disabled} aria-pressed={assignment?.mode === mode} onClick={() => update(mode)}>{label}</button>)}
-        </div> : <p>Unbenutzt</p>}
-        {assignment && <label className="pin-name">Pin-Name
-          <input disabled={disabled} value={assignment.name} maxLength={40} placeholder={`GPIO_${gpio}`} onChange={event => update(assignment.mode, event.target.value)} />
-        </label>}
-      </> : selected && <p>{gpio === undefined ? "Versorgung oder Reset" : layout.reserved[gpio] ?? "In diesem Profil nur zur Anzeige."}</p>}
+        <label className="pin-name">Pin-Name
+          <input disabled={disabled || !assignment} value={assignment?.name ?? ""} maxLength={40} placeholder={`GPIO_${gpio}`} onChange={event => assignment && update(assignment.mode, event.target.value)} />
+        </label>
+      </> : selected && <p>{gpio === undefined ? "Versorgung oder Reset"
+        : caution ? "Kein sicherer Pin. Schalte «Nur sichere Pins verwenden» aus, um ihn trotzdem zu belegen."
+        : layout.reserved[gpio] ?? "In diesem Profil nur zur Anzeige."}</p>}
       {code && <><h3>Arduino-C++</h3>
       {code.warnings.map(warning => <p key={warning} className="pin-warning" role="status">⚠ {warning}</p>)}
       {code.error ? <p role="alert">{code.error}</p> : code.text ? <>

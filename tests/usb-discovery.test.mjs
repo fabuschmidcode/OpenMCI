@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matchDevice, preferredNewPort, reconcilePorts, updateVerifiedDevice, usbKey } from "../src/usb-discovery.ts";
+import { chipPort, devicesWithMac, matchDevice, portKind, preferredNewPort, reconcilePorts, updateVerifiedDevice, usbKey } from "../src/usb-discovery.ts";
 
 const usb = (address, serialNumber) => ({
   address, protocol_label: "Serial", properties: { vid: "303a", pid: "1001", serialNumber },
@@ -67,4 +67,36 @@ test("recognizes an ESP on its built-in USB port by the base MAC, without a save
   const foreign = { ...port, properties: { ...port.properties, vid: "0x10C4" } };
   assert.equal(matchDevice(foreign, [foreign], [hans]), undefined);
   assert.equal(matchDevice({ ...port, properties: { ...port.properties, serialNumber: "" } }, [port], [hans]), undefined);
+});
+
+test("finds a registered device by its MAC in any address field, however it is written", () => {
+  const hans = { uid: "hans", baseMac: "", stationMac: "1C:DB:D4:00:00:01" };
+  const other = { uid: "other", baseMac: "1C:DB:D4:00:00:02", stationMac: "" };
+  assert.deepEqual(devicesWithMac("1c-db-d4-00-00-01", [hans, other]), [hans]);
+  assert.deepEqual(devicesWithMac("1CDBD4000002", [hans, other]), [other]);
+  assert.deepEqual(devicesWithMac("", [hans, other, { uid: "empty", baseMac: "" }]), []);
+  assert.deepEqual(devicesWithMac("1C:DB:D4:00:00:09", [hans, other]), []);
+});
+
+test("the MAC decides before a saved USB identity after a port change", () => {
+  const port = { address: "COM9", protocol_label: "Serial Port (USB)", properties: { vid: "0x303A", pid: "0x1001", serialNumber: "1C:DB:D4:00:00:01" } };
+  const hans = { uid: "hans", usbKey: "", stationMac: "1C:DB:D4:00:00:01" };
+  const stale = { uid: "stale", usbKey: usbKey(port), baseMac: "1C:DB:D4:00:00:02" };
+  assert.equal(matchDevice(port, [port], [hans, stale]), hans);
+  // Two entries with the same MAC stay undecided instead of guessing.
+  assert.equal(matchDevice(port, [port], [hans, { ...hans, uid: "twin" }]), undefined);
+});
+
+test("prefers the ESP chip's own USB port over the converter of the same board", () => {
+  const chip = usb("COM7", "1C:DB:D4:00:00:01");
+  const bridge = { address: "COM8", protocol_label: "Serial", properties: { vid: "0x1A86", pid: "0x55D3", serialNumber: "5A4B012345" } };
+  const unknown = { address: "COM9", protocol_label: "Serial", properties: { vid: "0x2341", pid: "0x0043", serialNumber: "x" } };
+  assert.equal(portKind(chip), "chip");
+  assert.equal(portKind(bridge), "bridge");
+  assert.equal(portKind(unknown), "");
+  assert.equal(preferredNewPort([bridge, chip]), chip);
+  assert.equal(chipPort([bridge, chip]), chip);
+  // Two chips or an unrelated third device: nothing is guessed.
+  assert.equal(chipPort([chip, usb("COM10", "1C:DB:D4:00:00:02")]), undefined);
+  assert.equal(preferredNewPort([bridge, chip, unknown]), undefined);
 });

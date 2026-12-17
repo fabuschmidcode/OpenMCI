@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { t } from "../i18n";
+import { withKeys } from "../shortcuts";
 import { Icon, type IconName } from "./icons";
 
 /** "setup" has no icon; the start page and the boards page lead there. */
@@ -42,7 +43,7 @@ export function ActivityBar({ view, change, badges, sidebarOpen, toggleSidebar, 
       <button className="activity-item" aria-pressed={view === "extensions"} disabled={disabled} title={t("Erweiterungen")} aria-label={t("Erweiterungen")} onClick={() => change("extensions")}><Icon name="puzzle" size={22} /></button>
       <button className="activity-item" aria-pressed={view === "settings"} disabled={disabled} title={t("Einstellungen")} aria-label={t("Einstellungen")} onClick={() => change("settings")}><Icon name="gear" size={22} /></button>
       <button className="activity-item" aria-pressed={sidebarOpen} aria-controls="connection-panel"
-        title={t("Verbindung ein-/ausblenden (Ctrl+B)")} aria-label={t("Verbindung ein-/ausblenden")} onClick={toggleSidebar}>
+        title={withKeys(t("Verbindung ein-/ausblenden"), "connection")} aria-label={t("Verbindung ein-/ausblenden")} onClick={toggleSidebar}>
         <Icon name="plug" size={22} />
       </button>
     </div>

@@ -9,6 +9,8 @@ import { nameProblem, taskLabels, type Generator, type Task, type TaskKind } fro
 import { applyHooks } from "../hooks";
 import type { BoardProfile } from "../project";
 import { doubleNames, fitsStep, isTaskStep, startedByFlow, stepLabels, wholeSketch, type Step, type StepKind } from "../rtos";
+import { foundLabels, type Found } from "../rtos-scan";
+import { fileName } from "../tabs";
 import { Icon } from "../ui/icons";
 import { CycleTimes, ResourcesCard, TaskFields } from "../ui/TaskFields";
 
@@ -32,9 +34,12 @@ type Props = {
   /** Makes the missing block of a task. */
   create(task: Task): void;
   setStatus(text: string): void;
+  /** Tasks written by hand beside those of OpenMCI. */
+  found: Found;
+  openAt(path: string, line: number): void;
 };
 
-const hues = [211, 150, 32, 280, 350, 180, 55, 320];
+export const hues = [211, 150, 32, 280, 350, 180, 55, 320];
 const colour = (generator: Generator, name: string) => {
   const at = generator.tasks.findIndex(task => task.name === name);
   return { "--task": at < 0 ? "var(--danger)" : `hsl(${hues[at % hues.length]} 65% 50%)` } as CSSProperties;
@@ -60,7 +65,7 @@ export function RtosView(props: Props) {
 
 // Blocks
 
-function Blocks({ generator, set, board, busy, main, mainActions, blocks, editor, focus, add, rename, remove, create }: Props) {
+function Blocks({ generator, set, board, busy, main, mainActions, blocks, editor, focus, add, rename, remove, create, found, openAt }: Props) {
   return <div className="block-grid">
     <BlockCard block={main} focus={focus} actions={mainActions} editor={editor} head={<>
       <strong className="block-name">Gemeinsam</strong><span className="muted">{main.name} · setup() und alles, was alle Tasks sehen</span></>} />
@@ -76,6 +81,10 @@ function Blocks({ generator, set, board, busy, main, mainActions, blocks, editor
           change={next => set({ tasks: generator.tasks.map(other => other.name === task.name ? next : other) })} /></div>
       </details>}
       missing={<p className="panel-empty">Dieser Task hat noch keinen eigenen Block. <button disabled={busy} onClick={() => create(task)}>Block anlegen</button></p>} />)}
+    {found.tasks.map(({ id, kind, path, line }) => <section key={id} className="block-card">
+      <header className="block-head"><strong className="block-name" translate="no">{id}</strong><span className="muted">{foundLabels[kind]}</span></header>
+      <p className="panel-empty">Diesen Task startet dein eigener Code. <button disabled={busy} onClick={() => openAt(path, line)}>In {fileName(path)} zeigen</button></p>
+    </section>)}
     <section className="block-add">
       <h2>Neuer Task</h2>
       {([["cyclic", "Läuft immer wieder, zum Beispiel alle 100 ms"], ["event", "Wartet, bis ihn jemand auslöst"], ["once", "Läuft einmal durch und ist dann fertig"]] as [TaskKind, string][])
@@ -84,7 +93,7 @@ function Blocks({ generator, set, board, busy, main, mainActions, blocks, editor
   </div>;
 }
 
-function BlockCard({ block, focus, actions, editor, colour, head, tools, settings, missing }: {
+export function BlockCard({ block, focus, actions, editor, colour, head, tools, settings, missing }: {
   block: Block | undefined; focus?: BlockFocus; actions?: RefObject<EditorActions | null>; editor: Props["editor"];
   colour?: CSSProperties; head: ReactNode; tools?: ReactNode; settings?: ReactNode; missing?: ReactNode;
 }) {

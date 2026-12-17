@@ -7,6 +7,7 @@ import { useRef, type ReactNode, type Ref } from "react";
 import type { UsbMonitor } from "../usb-monitor";
 import type { Diagnostic } from "../diagnostics";
 import { memoryUse } from "../memory";
+import { withKeys } from "../shortcuts";
 import { Icon } from "./icons";
 import { MemoryBar } from "./MemoryBar";
 
@@ -37,6 +38,7 @@ export function BottomPanel({ tab, setTab, open, setOpen, height, setHeight, log
       onLostPointerCapture={() => { drag.current = undefined; }} />}
     <div className="panel-tabs" role="tablist">
       {tabs.map(([id, label, count]) => <button key={id} role="tab" aria-selected={open && tab === id}
+        title={id === "serial" ? withKeys(t("Serieller Monitor"), "monitor") : id === "search" ? withKeys(t("Im ganzen Projekt suchen"), "search") : undefined}
         onClick={() => { if (open && tab === id && !apart) setOpen(false); else { setTab(id); setOpen(true); } }}>
         {label}{count ? <span className="count">{count}</span> : null}
         {id === "serial" && usb.active && <span className="live-dot" aria-label={t("verbunden")} />}
@@ -53,7 +55,7 @@ export function BottomPanel({ tab, setTab, open, setOpen, height, setHeight, log
       </div>}
       <button className="icon-btn" title={apart ? t("Zurück ins Hauptfenster") : t("In eigenem Fenster zeigen")} aria-label={apart ? t("Zurück ins Hauptfenster") : t("In eigenem Fenster zeigen")}
         onClick={() => setApart(!apart)}><Icon name={apart ? "dock" : "popOut"} size={16} /></button>
-      {!apart && <button className="icon-btn" title={open ? t("Panel einklappen (Ctrl+J)") : t("Panel ausklappen (Ctrl+J)")}
+      {!apart && <button className="icon-btn" title={withKeys(open ? t("Panel einklappen") : t("Panel ausklappen"), "panel")}
         aria-label={open ? t("Panel einklappen") : t("Panel ausklappen")} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={open ? "chevronDown" : "chevronUp"} size={16} />
       </button>}

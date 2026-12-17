@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 import { bindable, inputLabel, outputFor, readBindings, type Binding } from "../live-keys";
+import { withKeys } from "../shortcuts";
 import type { UsbMonitor } from "../usb-monitor";
 
 const ms = (micros: number) => `${(micros / 1000).toLocaleString("de-CH", { maximumFractionDigits: 2 })} ms`;
@@ -98,11 +100,11 @@ export function LiveKeys({ board, outputs, usb, disabled }: { board: string; out
   return <details className="live-metrics">
     <summary>Tastatur und Controller{active ? " · aktiv" : ""}</summary>
     <div className="pin-tools">
-      <button className={active ? "danger" : "primary"} disabled={!usable || (!active && !bindings.length)} onClick={() => {
+      <button className={active ? "danger" : "primary"} title={active ? withKeys(t("Steuerung beenden"), "stopControl") : undefined} disabled={!usable || (!active && !bindings.length)} onClick={() => {
         setError("");
         if (active) void usb.controlOutput({ action: "release" }).catch(() => undefined);
         setActive(!active);
-      }}>{active ? "Steuerung beenden (Esc)" : "Steuerung starten"}</button>
+      }}>{active ? "Steuerung beenden" : "Steuerung starten"}</button>
     </div>
     {active && <p className="callout warn" role="status">Tasten schalten jetzt echte Ausgänge. Esc beendet die Steuerung.</p>}
     {error && <p role="alert">{error}</p>}

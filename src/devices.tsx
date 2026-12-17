@@ -4,8 +4,10 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { ask } from "./dialogs";
+import { Icon } from "./ui/icons";
 import boards from "./boards.json";
-import { deviceHasUsbKey, matchDevice, preferredNewPort, updateVerifiedDevice, usbKey } from "./usb-discovery";
+import { chipPort, deviceHasUsbKey, devicesWithMac, matchDevice, portKind, preferredNewPort, updateVerifiedDevice, usbKey, usbMac } from "./usb-discovery";
 
 export type SerialPort = {
   address: string;
@@ -17,6 +19,8 @@ export type Device = {
   uid: string;
   id: string;
   name: string;
+  /** Optional code of up to four characters for small labels. */
+  short?: string;
   board: string;
   baseMac: string;
   chip?: string;
@@ -75,6 +79,15 @@ export function normalizeMac(value: string) {
   return trimmed.replace(/[:-]/g, "").match(/../g)?.join(":");
 }
 
+const kindLabel = { chip: " · direkt am ESP-Chip", bridge: " · USB-Wandler", "": "" };
+
+/** Tells the user why a port was preselected among several new ones. */
+function suggestion(port: SerialPort) {
+  return portKind(port) === "chip"
+    ? "Der direkte Anschluss des ESP-Chips wurde gewählt, nicht der USB-Wandler. Prüfe den Anschluss vor dem Speichern."
+    : "Der Port mit USB-Seriennummer wurde vorgeschlagen. Prüfe den Anschluss vor dem Speichern.";
+}
+
 function newDevice(board: string): Device {
   return { uid: crypto.randomUUID(), id: "", name: "", board, baseMac: "", stationMac: "",
     apMac: "", bluetoothMac: "", usbKey: "", lastPort: "", notes: "" };
@@ -124,7 +137,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
   function recognizeMac(identity: EspIdentity, port: SerialPort, detected: SerialPort[], draftUid: string) {
     const mac = normalizeMac(identity.mac);
     if (!mac) return false;
-    const matches = devices.filter(device => normalizeMac(device.baseMac) === mac);
+    const matches = devicesWithMac(mac, devices);
     if (matches.length > 1) throw new Error("Die Basis-MAC ist mehreren registrierten Geräten zugeordnet.");
     if (!matches.length || matches[0].uid === draftUid) return false;
     recognize(matches[0], port, detected);
@@ -138,6 +151,23 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
     setWatch(undefined);
     setCandidates([]);
     setMessage("");
+  }
+
+  /** Starts a registration for this port. The chip's own USB port already tells its base MAC. */
+  function register(port: SerialPort) {
+    const mac = normalizeMac(usbMac(port));
+    start({ ...newDevice(board), baseMac: mac ?? "" });
+    setDraftPort(port.address);
+    setMessage(mac ? "Direkter Anschluss des ESP-Chips gewählt. Die Basis-MAC stammt aus seiner USB-Seriennummer. Wähle das Boardmodell."
+      : "Wähle das Boardmodell. Die Basis-MAC kannst du bei einem ESP32 optional auslesen.");
+  }
+
+  function identifyChip() {
+    const direct = chipPort(fresh);
+    if (direct) register(direct);
+    else setMessage(fresh.some(port => portKind(port) === "chip")
+      ? "Mehrere ESP-Chips gefunden. Lass nur das neue Board eingesteckt oder wähle den Port von Hand."
+      : "Kein direkter ESP-Anschluss gefunden. Dieses Board hat nur einen USB-Wandler, registriere es über diesen Port.");
   }
 
   async function addDevice() {
@@ -204,7 +234,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
           const preferred = preferredNewPort(added);
           if (preferred) setDraftPort(current => current || preferred.address);
           setMessage(preferred
-            ? "Der Port mit USB-Seriennummer wurde vorgeschlagen. Prüfe den Anschluss vor dem Speichern."
+            ? suggestion(preferred)
             : "Mehrere neue Ports gefunden. Wähle den ESP32-Port und klicke auf «Basis-MAC lesen».");
         } else {
           const existing = matchDevice(added[0], detected, actions.current.devices);
@@ -277,7 +307,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
         const preferred = preferredNewPort(added);
         if (preferred) setDraftPort(current => found.some(port => port.address === current) ? current : preferred.address);
         setMessage(added.length === 1 ? "Neuer Port gefunden. Prüfe Boardtyp und Port vor dem Speichern."
-          : preferred ? "Der Port mit USB-Seriennummer wurde vorgeschlagen. Prüfe den Anschluss vor dem Speichern."
+          : preferred ? suggestion(preferred)
           : added.length ? "Mehrere neue Ports gefunden. Wähle den passenden Anschluss."
           : "Kein neuer Port gefunden. Du kannst einen vorhandenen Port auswählen.");
       }
@@ -290,7 +320,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
 
   function submit() {
     if (!draft) return;
-    const device = { ...draft, id: draft.id.trim(), name: draft.name.trim() };
+    const device = { ...draft, id: draft.id.trim(), name: draft.name.trim(), short: draft.short?.trim().slice(0, 4) || undefined };
     const others = devices.filter(entry => entry.uid !== device.uid);
     const port = ports.find(entry => entry.address === draftPort);
     const registered = port && matchDevice(port, ports, others);
@@ -309,7 +339,14 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
     }
     for (const [key, label] of macFields) {
       const mac = normalizeMac(device[key]);
-      if (mac === undefined || (mac && others.some(entry => macFields.some(([field]) => entry[field] === mac)))) {
+      const owners = mac ? devicesWithMac(mac, others) : [];
+      // Same MAC on another port: it is the registered board, not a new one.
+      if (port && owners.length === 1) {
+        try { recognize(owners[0], port, ports); }
+        catch (error) { setMessage(String(error)); }
+        return;
+      }
+      if (mac === undefined || owners.length) {
         setMessage(`${label} ist ungültig oder gehört bereits zu einem anderen Gerät.`);
         return;
       }
@@ -339,23 +376,32 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
     }
   }
 
+  async function remove(device: Device) {
+    if (!await ask(`Gerät «${device.name}» aus der Liste löschen?\n\nSketches, denen es zugeordnet ist, zeigen danach eine Warnung, bis du ihnen ein anderes Gerät zuordnest.`,
+      { title: "Gerät löschen", kind: "warning", okLabel: "Löschen", cancelLabel: "Abbrechen" })) return;
+    save(devices.filter(entry => entry.uid !== device.uid));
+    if (draft?.uid === device.uid) setDraft(undefined);
+    setWatch(undefined);
+    setMessage(`«${device.name}» gelöscht.`);
+  }
+  const stored = draft && devices.find(entry => entry.uid === draft.uid);
+  const fresh = ports.filter(entry => newUsbPorts.includes(entry.address) && !matchDevice(entry, ports, devices));
+
   return <>
-    <div className="pin-tools"><button className="primary" disabled={scanning || !!watch} onClick={() => void addDevice()}>Gerät hinzufügen</button></div>
-    {!draft && ports.filter(entry => newUsbPorts.includes(entry.address) && !matchDevice(entry, ports, devices)).map(entry =>
+    <div className="pin-tools"><button className="primary" disabled={scanning || !!watch} onClick={() => void addDevice()}>Gerät hinzufügen</button>
+      {!draft && fresh.length > 1 && <button disabled={scanning || !!watch} title="Wählt unter den neuen Ports den direkten Anschluss des ESP-Chips, nicht den USB-Wandler" onClick={identifyChip}>Echten Chip identifizieren</button>}</div>
+    {!draft && fresh.map(entry =>
       <div className="board-row" key={entry.address}>
-        <span>Neuer USB-Seriell-Port · {entry.address}</span>
+        <span>Neuer USB-Seriell-Port · {entry.address}{kindLabel[portKind(entry)]}</span>
         <div className="pin-tools">
-          <button disabled={scanning || !!watch} onClick={() => {
-            start();
-            setDraftPort(entry.address);
-            setMessage("Wähle das Boardmodell. Die Basis-MAC kannst du bei einem ESP32 optional auslesen.");
-          }}>Registrieren</button>
+          <button disabled={scanning || !!watch} onClick={() => register(entry)}>Registrieren</button>
           <button onClick={() => dismissUsbPort(entry.address)}>Ausblenden</button>
         </div>
       </div>)}
     {draft && <form className="device-form" onSubmit={event => { event.preventDefault(); submit(); }}>
       <label>Name<input required value={draft.name} maxLength={80} placeholder="Gateway ESP32" onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
       <label>Geräte-ID für das Etikett<input required value={draft.id} maxLength={40} placeholder="GW-01" onChange={event => setDraft({ ...draft, id: event.target.value })} /></label>
+      <label>Kürzel für kleine Etiketten<input value={draft.short ?? ""} maxLength={4} placeholder="Optional, z. B. GW1" onChange={event => setDraft({ ...draft, short: event.target.value })} /></label>
       <label>Boardmodell<select disabled={!!watch || scanning} value={draft.board} onChange={event => setDraft({ ...draft, board: event.target.value })}>
         {boards.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select></label>
@@ -365,7 +411,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
       </label>)}
       <label>USB-Port<select value={draftPort} onChange={event => setDraftPort(event.target.value)}>
         <option value="">Keinen Port zuordnen</option>
-        {ports.map(port => <option key={port.address} value={port.address}>{port.address}{candidates.includes(port.address) ? " · neu" : ""}{usbKey(port) ? " · mit USB-Seriennummer" : ""}</option>)}
+        {ports.map(port => <option key={port.address} value={port.address}>{port.address}{candidates.includes(port.address) ? " · neu" : ""}{kindLabel[portKind(port)]}{usbKey(port) ? " · mit USB-Seriennummer" : ""}</option>)}
       </select></label>
       <label>Notizen<input value={draft.notes} maxLength={300} onChange={event => setDraft({ ...draft, notes: event.target.value })} /></label>
       <div className="pin-tools">
@@ -373,13 +419,14 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
         {espDevice && <button type="button" disabled={scanning || !!watch || !probePort} onClick={() => void readMac()}>Basis-MAC lesen</button>}
         <button type="submit" disabled={scanning || !!watch}>Gerät speichern</button>
         <button type="button" disabled={scanning} onClick={() => { setWatch(undefined); setDraft(undefined); setMessage(""); }}>Abbrechen</button>
+        {stored && <button type="button" className="danger" disabled={scanning} onClick={() => void remove(stored)}>Gerät löschen</button>}
       </div>
     </form>}
     {message && <p role="status">{message}</p>}
     {devices.map(device => {
       const currentPort = attached.get(device.uid);
       return <div className="board-row" key={device.uid}>
-      <div><strong>{device.name} · {device.id}</strong>
+      <div><strong>{device.name} · {device.id}{device.short && ` · ${device.short}`}</strong>
         <p>{boards.find(entry => entry.id === device.board)?.name ?? device.board}
         {device.stationMac && ` · WLAN-STA ${device.stationMac}`}{(currentPort || device.lastPort) &&
           ` · ${currentPort ? currentPort.address : `zuletzt ${device.lastPort}`}`}</p></div>
@@ -399,6 +446,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
             }
           }
         }}>Für gewählten Port</button>
+        <button className="icon-btn" disabled={scanning} title="Gerät löschen" aria-label={`Gerät ${device.name} löschen`} onClick={() => void remove(device)}><Icon name="trash" size={16} /></button>
       </div>
     </div>;
     })}

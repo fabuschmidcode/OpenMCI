@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "./dialogs";
-import { lazy, Suspense, useEffect, useRef, useState, type Ref } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import boards from "./boards.json";
 import { DeviceInventory, loadDevices, storeDevices, type Device, type EspIdentity, type SerialPort } from "./devices";
@@ -20,7 +20,9 @@ import { checkTargetPort, deviceCaption, uploadWarning } from "./device-target";
 import { backupName, leafName, nextVersionName } from "./library";
 import { useIncludeInstaller, type IncludeFinding } from "./include-installer";
 import { PinDesigner, pinCode, type Pins } from "./pins";
-import { layoutFor } from "./board-pins";
+import { layoutFor, modes } from "./board-pins";
+import { boardNames, foundAssignment, scanPins } from "./pin-scan";
+import { ConfirmHost } from "./ui/ConfirmHost";
 import { applyPinDesign, hasPinDesign } from "./pin-code";
 import { AboutDialog } from "./ui/AboutDialog";
 import { parseDiagnostics } from "./diagnostics";
@@ -39,9 +41,11 @@ import { showEnglish, watch } from "./translate";
 import { startLayout, type WindowLayout } from "./layouts";
 import { ConfigPage } from "./pages/ConfigPage";
 import { generate, peersOf } from "./generated";
-import { hasTasks, newTask, readGenerator, taskStubs, type Generator, type Task, type TaskKind } from "./generator";
+import { chipOf, hasTasks, newTask, readGenerator, taskStubs, type Generator, type Task, type TaskKind } from "./generator";
 import { addTask, blockFile, blockStub, removeTask, renameInCode, renameTask, rtosStart } from "./rtos";
 import { RtosView, rtosTabs, type Block, type BlockFocus, type RtosTab } from "./pages/RtosView";
+import { FoundView } from "./pages/FoundView";
+import { isScanned, scanRtos, type SourceText } from "./rtos-scan";
 import { freeName } from "./ui/TaskFields";
 import { applyHooks } from "./hooks";
 import { NewSketchDialog, type NewSketchRequest } from "./pages/NewSketchDialog";
@@ -53,10 +57,12 @@ import { PopOut } from "./ui/PopOut";
 import { SimulatorPanel } from "./ui/SimulatorPanel";
 import { simulatorBlocker, useSimulator } from "./simulator";
 import { useCodeHelp } from "./code-help";
+import { useClaude } from "./claude";
 import { applyEdits, type EditorHelp } from "./editor-help";
 import { fileKey, offsetAt } from "./lsp";
 import { ConnectionPanel } from "./ui/ConnectionPanel";
 import { FilesPanel, type SourceFile } from "./ui/FilesPanel";
+import { withKeys } from "./shortcuts";
 import { SearchPanel } from "./ui/SearchPanel";
 import { StatusBar, type EspState } from "./ui/StatusBar";
 import { Toolbar } from "./ui/Toolbar";
@@ -166,7 +172,27 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   const generator = readGenerator(settings.generator);
   const [rtosTab, setRtosTab] = useState<RtosTab>("blocks");
   const [blockFocus, setBlockFocus] = useState<BlockFocus>();
-  const rtosMode = !!sketch && !isIdf && generator.rtos;
+  // FreeRTOS written by hand: the same view reads tasks and their connections from the code.
+  const [otherSources, setOtherSources] = useState<{ main?: string; files: SourceText[] }>({ files: [] });
+  const [asText, setAsText] = useState<string[]>([]);
+  const sources = useMemo((): SourceText[] => {
+    if (!sketch) return [];
+    const rest = otherSources.main === mainPath ? otherSources.files.filter(file => file.path !== sketch.path) : [];
+    return [{ path: sketch.path, text: source }, ...rest.map(file => ({ path: file.path, text: parked[file.path]?.source ?? file.text }))]
+      .sort((a, b) => sketchFiles.findIndex(file => file.path === a.path) - sketchFiles.findIndex(file => file.path === b.path));
+  }, [sketch?.path, mainPath, source, otherSources, parked, sketchFiles]);
+  const found = useMemo(() => scanRtos(sources, !isIdf), [sources, isIdf]);
+  // Pins the code uses, for sketches whose pins nobody has entered in the Pin-Designer.
+  const pinsRead = useMemo(() => isIdf ? [] : scanPins(sources, boardNames(board.id, layoutFor(board.id))), [sources, isIdf, board.id]);
+  const pinsFromCode = useMemo(() => foundAssignment(pinsRead, layoutFor(board.id)), [pinsRead, board.id]);
+  // Half-written code must not close the view while someone types in it.
+  const foundIn = useRef<string>(undefined);
+  if (found.tasks.length) foundIn.current = mainPath;
+  else if (foundIn.current !== mainPath || rtosTab === "text" || asText.includes(mainPath ?? "")) foundIn.current = undefined;
+  const hasFound = !!sketch && foundIn.current === mainPath && !(generator.rtos && generator.tasks.length);
+  const foundMode = hasFound && !asText.includes(mainPath!);
+  const inFound = foundMode && rtosTab !== "text";
+  const rtosMode = !!sketch && !isIdf && generator.rtos && !foundMode;
   const inBlocks = rtosMode && rtosTab !== "text";
   const rtosReason = board.id && !hasTasks(board.fqbn) ? "FreeRTOS gibt es nur auf ESP32-Boards" : undefined;
   /** Path of a task's block; it lies next to the main sketch. */
@@ -179,6 +205,14 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     setSketchFiles(path ? await invoke<SourceFile[]>("list_sketch_files", { path }).then(files => files ?? [], () => []) : []);
   }
   useEffect(() => { void refreshFiles(); }, [sketch?.path]);
+  useEffect(() => {
+    let wanted = true;
+    const paths = sketchFiles.map(file => file.path).filter(isScanned);
+    void Promise.all(paths.map(path => invoke<Sketch>("open_sketch", { path }).then(file => ({ path, text: file.source }), () => undefined))).then(files => {
+      if (wanted) setOtherSources({ main: mainPath, files: files.filter(file => file !== undefined) });
+    });
+    return () => { wanted = false; };
+  }, [sketchFiles, mainPath, editorSession]);
   const [idfInstalls, setIdfInstalls] = useState<IdfInstall[]>();
   useEffect(() => {
     if (!isIdf) return;
@@ -194,6 +228,9 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   });
   const hasLayout = !!layoutFor(board.id);
   const pinAssignments = pinsFor(settings, board.id);
+  /** What the pins are called and do: the assignment, then what the code says. */
+  const pinsKnown = useMemo(() => ({ ...pinsFromCode, ...pinAssignments }), [pinsFromCode, pinAssignments]);
+  const pinsNew = Object.keys(pinsFromCode).filter(gpio => !pinAssignments[Number(gpio)]);
   const usbPorts = usePorts();
   const { ports, portAddress, setPortAddress, assigned, newUsbPorts } = usbPorts;
   const [inventory, setInventory] = useState<{ devices: Device[]; error?: string; loaded: boolean }>({ devices: [], loaded: false });
@@ -245,6 +282,8 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     ?? testBoards.find(entry => entry.id === targetDevice?.board)?.id ?? testBoards[0].id;
   const boardMismatch = targetDevice && targetDevice.board !== board.id;
   const editor = useRef<EditorActions>(null);
+  /** What the last build or upload reported, for Claude Code. */
+  const lastBuild = useRef<{ success: boolean; output: string }>(undefined);
   const pending = useRef(false);
   const dirty = sketch !== undefined && sketch.source !== source;
   const settingsDirty = JSON.stringify(settings) !== JSON.stringify(originalSettings);
@@ -363,6 +402,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
       setBlockFocus({ path, row, column, id: Date.now() });
       return;
     }
+    if (inFound && row) setRtosTab("text");
     if (inBlocks && path !== mainPath && sourcePaths?.includes(path)) setRtosTab("text");
     if (path !== sketch?.path) await showSketch(await invoke<Sketch>("open_sketch", { path }), `${fileName(path)} geöffnet`);
     else setView("editor");
@@ -541,6 +581,22 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     await invoke("save_project_settings", { path: sketch.path, settings: next, original: originalSettings });
     setSettings(next);
     setOriginalSettings(next);
+  }
+
+  /** Binds a sketch to an ESP. Other unsaved settings of an open sketch stay unsaved. */
+  async function assignSketch(path: string, uid?: string) {
+    const bind = ({ device: _old, ...rest }: ProjectSettings): ProjectSettings => uid ? { ...rest, device: uid } : rest;
+    const open = path === mainPath;
+    const original = open ? originalSettings : await invoke<ProjectSettings>("project_settings", { path });
+    await invoke("save_project_settings", { path, settings: bind(original), original });
+    if (open) {
+      setSettings(bind);
+      setOriginalSettings(bind);
+    }
+    setParked(current => Object.fromEntries(Object.entries(current).map(([file, doc]) => [file, mainOf(doc.sketch) === path
+      ? { ...doc, settings: bind(doc.settings), originalSettings: bind(doc.originalSettings) } : doc])));
+    await refreshPrograms();
+    setStatus(uid ? "ESP dem Sketch zugeordnet" : "ESP-Zuordnung entfernt");
   }
 
   async function saveNamedLayout() {
@@ -764,6 +820,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     setStatus(message);
     const result = await command();
     const output = buildOutput(result);
+    lastBuild.current = { success: result.success, output };
     setLog(output);
     if (result.success) codeHelp.retry();
     if (!result.success && parseDiagnostics(output, sourcePaths).length) showPanel("problems");
@@ -976,6 +1033,16 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
       <button disabled={busy || !layoutName.trim()} onClick={() => void run(saveNamedLayout)}>Layout speichern</button>
     </div>}
     {(settingsDirty || settings.activeLayout) && <p role="status">{settingsDirty ? "Ungespeicherte Pinbelegung" : `Aktives Layout: ${settings.activeLayout}`}</p>}
+    {pinsRead.length > 0 && <div className="pins-read">
+      <strong>Aus dem Code gelesen</strong>
+      <ul>{pinsRead.map(pin => <li key={pin.gpio}>
+        <button className="include-link" disabled={busy} title="Im Code zeigen" onClick={() => void run(() => openTab(pin.path, pin.line))}>GPIO {pin.gpio}</button>
+        <span>{modes[pin.mode]}</span>{pin.name && <code>{pin.name}</code>}
+        {!pinsFromCode[pin.gpio] && <span className="muted">nicht auf der Stiftleiste</span>}
+      </li>)}</ul>
+      <button disabled={busy || !pinsNew.length} title={pinsNew.length ? "Trägt diese Pins in die Pinbelegung des Sketches ein" : "Alle Pins sind schon eingetragen"}
+        onClick={() => { setSettings(withPins(settings, board.id, pinsKnown)); setStatus("Pins aus dem Code übernommen. Speichern nicht vergessen."); }}>In die Pinbelegung übernehmen</button>
+    </div>}
   </div>;
   const profileControls = <div className="live-board">
     {sketch && <button onClick={() => setStandalone(false)}>Pinbelegung des Sketches</button>}
@@ -1030,12 +1097,86 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   const gitMains = gitGroup ? gitGroup.targets.map(target => target.path) : mainPath ? [mainPath] : [];
   const canCompile = !busy && !includeInstaller.running && !compileReason;
   const canUpload = !busy && !includeInstaller.running && !uploadReason;
-  const canSave = !busy && (dirty || settingsDirty || rtosMode && parkedHere.some(isDirty));
+  const canSave = !busy && (dirty || settingsDirty || (rtosMode || foundMode) && parkedHere.some(isDirty));
   const connectionWarnings = [
     ...(assignedDevice && board.id && assignedDevice.board !== board.id ? ["Der zugeordnete ESP hat ein anderes Boardprofil als der Sketch."] : []),
     ...(boardMismatch ? ["Gerät am Port und Sketch verwenden verschiedene Boardprofile."] : []),
     ...(unregisteredUsbPorts.length ? ["Neues USB-Gerät erkannt. Erfasse es unter «Meine Geräte»."] : []),
   ];
+  /** Like `run`, but hands result and error to Claude Code. */
+  async function runForClaude<T>(action: () => Promise<T>): Promise<T> {
+    if (pending.current) throw new Error("Warte, bis der laufende Vorgang abgeschlossen ist.");
+    pending.current = true;
+    setBusy(true);
+    lastBuild.current = undefined;
+    try {
+      return await action();
+    } finally {
+      setBuilding("");
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  const buildForClaude = (action: () => Promise<unknown>) => runForClaude(async () => { await action(); return lastBuild.current; });
+
+  async function writeForClaude(path: string, text: string) {
+    if (path === sketch?.path) return saveCurrent(settings, text);
+    const doc = parked[path];
+    const read = doc?.sketch ?? await invoke<Sketch>("open_sketch", { path });
+    await invoke("save_sketch", { path, source: text, original: read.source });
+    const saved = { ...read, source: text };
+    if (doc) {
+      setParked(current => ({ ...current, [path]: { ...doc, sketch: saved, source: text } }));
+      // Editors beside take their text only when they are mounted.
+      setEditorSession(value => value + 1);
+    } else if (!inBlocks) await showSketch(saved, `${fileName(path)} geöffnet`);
+    await refreshFiles();
+  }
+
+  const claude = useClaude({
+    sketch: sketch && { main: isIdf ? sketch.path : mainPath!, idf: isIdf, files: sketchFiles.length ? sketchFiles : [{ name: fileName(sketch.path), path: sketch.path }] },
+    board: board.id, boards, groups: projectGroups,
+    facts: { projekt: openProject, ungespeichert: unsaved.current, port: port?.address, meldung: status,
+      fehler: diagnostics.map(issue => `${fileName(issue.file)}:${issue.row}: ${issue.message}`),
+      ...(sketch && !isIdf ? { programmart: rtosMode || foundMode ? "FreeRTOS" : "normal", pins: pinAssignments,
+        pins_im_code: pinsRead.map(pin => `GPIO ${pin.gpio}: ${pin.mode}${pin.name && ` (${pin.name})`}`) } : {}),
+      ...(found.tasks.length ? { erkannte_tasks: found.tasks.map(task => task.id) } : {}) },
+    layout: sketch && !isIdf ? layoutFor(board.id) : undefined,
+    setPins: pins => runForClaude(() => persistSettings(withPins(settings, board.id, pins))),
+    blocked: { compile: compileReason, upload: uploadReason, change: liveRun ? "Beende zuerst den Live-Test" : undefined,
+      simulate: simulateReason ?? (simulator.addon.ready ? undefined : "Der Simulator ist noch nicht installiert («Werkzeuge einrichten»)") },
+    serial: { connected: usb.connected, status: usb.status, lines: usb.lines, disconnect: usb.disconnect,
+      connect: port && !usb.active ? baud => { usb.connect(port, baud); showPanel("serial"); } : undefined },
+    simulator,
+    read: currentSource,
+    write: (path, text) => runForClaude(() => writeForClaude(path, text)),
+    addFile: async name => {
+      const { path } = await runForClaude(() => invoke<Sketch>("create_sketch_file", { path: isIdf ? sketch!.path : mainPath, name }));
+      await refreshFiles();
+      return path;
+    },
+    create: (project, name, isNew) => createInLibrary({ project, sketch: name, create: isNew, importFile: false, rtos: false }),
+    open: path => runForClaude(async () => showSketch(await invoke<Sketch>("open_sketch", { path }), `${fileName(path)} geöffnet`)),
+    setBoard: id => runForClaude(async () => {
+      chooseProjectBoard(id);
+      await persistSettings({ ...settings, board: id, activeLayout: "" });
+    }),
+    compile: () => buildForClaude(() => build()),
+    simulate: () => buildForClaude(simulate),
+    upload: () => buildForClaude(() => build(true)),
+    searchLibraries: query => invoke("search_libraries", { query }),
+    installLibrary: (library, version) => runForClaude(async () => {
+      if (!await ask(`Claude Code möchte die Arduino-Bibliothek «${library}» ${version} installieren. Erlauben?`,
+        { title: "Bibliothek installieren", kind: "warning", okLabel: "Installieren", cancelLabel: "Abbrechen" })) return undefined;
+      const result = await invoke<BuildResult>("install_catalogue_library", { name: library, version });
+      return { success: result.success, output: buildOutput(result) };
+    }),
+    saveVersion: async title => {
+      if (!openGroup) throw new Error("Versionen gibt es nur für Sketches der Projektbibliothek.");
+      await saveWithVersion(title);
+    },
+  }, () => pending.current || includeInstaller.active.current, setStatus);
+
   function toggleMonitor() {
     if (monitorOpen) setPanelOpen(false);
     else showPanel("serial");
@@ -1046,6 +1187,8 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   shortcuts.current = event => {
     if (!event.ctrlKey || event.altKey || event.defaultPrevented) return;
     const key = event.key.toLowerCase();
+    // The code editor saves the file it shows itself.
+    if (key === "s" && (event.target as Element).closest?.(".cm-editor")) return;
     const action =
       key === "r" && !event.shiftKey ? () => { if (canCompile) void run(async () => { await build(); }); }
       : key === "u" && !event.shiftKey ? () => { if (canUpload) void run(async () => { await build(true); }); }
@@ -1061,8 +1204,9 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   };
   useEffect(() => {
     const listener = (event: KeyboardEvent) => shortcuts.current?.(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
+    // Before the code editor, which would otherwise keep Ctrl+U and Ctrl+Shift+M for itself.
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
   }, []);
 
   const progress = (building || includeInstaller.running) && <span className="toolbar-progress" role="status">
@@ -1071,6 +1215,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
 
   return (
     <div className="app" data-sidebar={sidebarOpen}>
+      <ConfirmHost />
       <Toolbar sketchName={name && `${openProject ? `${leafName(openProject)} › ` : ""}${name.replace(/\.ino$/, "")}`} dirty={[activeDoc, ...Object.values(parked)].some(doc => doc && isDirty(doc) && mainOf(doc.sketch) === mainPath)}
         device={assignedDevice ? deviceCaption(assignedDevice) : undefined}
         compile={{ disabled: !canCompile, reason: compileReason, run: () => void run(async () => { await build(); }) }}
@@ -1090,12 +1235,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
         busy={busy} usbActive={usb.active} refreshPorts={() => void run(refreshPorts)} assignPort={() => changeView("devices")}
         toggleUsb={() => { usb.toggle(); showPanel("serial"); }}
         sketchOpen={!!sketch} devices={devices} inventoryLoaded={inventory.loaded} assigned={settings.device} espState={espState}
-        setAssigned={device => void run(async () => {
-          const { device: _old, ...rest } = settings;
-          await persistSettings(device ? { ...rest, device } : rest);
-          await refreshPrograms();
-          setStatus(device ? "ESP dem Sketch zugeordnet" : "ESP-Zuordnung entfernt");
-        })}
+        setAssigned={device => void run(async () => { if (mainPath) await assignSketch(mainPath, device); })}
         warnings={connectionWarnings} boardName={board.name} openBoards={() => changeView("boards")}
         monitorOpen={monitorOpen} toggleMonitor={toggleMonitor} />}
       {exitView && liveRun && <dialog ref={recoveryDialog} className="dialog" onCancel={event => {
@@ -1137,26 +1277,39 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
               })}
             </div>
             <span className="editor-head-spacer" />
-            {!isIdf && <select className="split-choice" aria-label="Programmierart" title={rtosReason ?? "Normal programmieren oder mit FreeRTOS-Tasks in Blöcken"} value={rtosMode ? "rtos" : ""} disabled={busy || !!rtosReason && !rtosMode}
-              onChange={event => { setGenerator({ rtos: !!event.target.value }); setRtosTab("blocks"); }}>
+            {(!isIdf || hasFound) && <select className="split-choice" aria-label="Programmierart" title={rtosReason ?? "Normal programmieren oder mit FreeRTOS-Tasks in Blöcken"} value={rtosMode || foundMode ? "rtos" : ""} disabled={busy || !!rtosReason && !rtosMode && !hasFound}
+              onChange={event => {
+                const on = !!event.target.value;
+                // What was found is only another view of the same code; nothing has to be saved for it.
+                if (hasFound) setAsText(list => [...list.filter(path => path !== mainPath), ...on ? [] : [mainPath!]]);
+                if (!hasFound || !on && generator.rtos) setGenerator({ rtos: on });
+                setRtosTab("blocks");
+              }}>
               <option value="">Normal</option>
               <option value="rtos">FreeRTOS</option>
             </select>}
-            {rtosMode && <div className="view-choice" role="tablist" aria-label="Ansicht">{rtosTabs.map(([id, label, title]) =>
+            {(rtosMode || foundMode) && <div className="view-choice" role="tablist" aria-label="Ansicht">{rtosTabs.map(([id, label, title]) =>
               <button key={id} role="tab" aria-selected={rtosTab === id} title={title} onClick={() => { setRtosTab(id); setBlockFocus(undefined); }}>{label}</button>)}</div>}
-            {!inBlocks && tabs.length > 1 && <select className="split-choice" aria-label="Zweite Datei daneben anzeigen" value={splitPath} disabled={busy} onChange={event => setSplitPath(event.target.value)}>
+            {!inBlocks && !inFound && tabs.length > 1 && <select className="split-choice" aria-label="Zweite Datei daneben anzeigen" value={splitPath} disabled={busy} onChange={event => setSplitPath(event.target.value)}>
               <option value="">Nicht geteilt</option>
               {tabs.filter(path => path !== sketch.path && parked[path]).map(path => <option key={path} value={path}>Daneben: {fileName(path)}</option>)}
             </select>}
             <button className="icon-btn" disabled={busy || !gitFolder} title="PowerShell im Projektordner öffnen" aria-label="PowerShell im Projektordner öffnen"
               onClick={() => void invoke("open_terminal", { folder: gitFolder }).catch(error => setStatus(String(error)))}><Icon name="terminal" size={16} /></button>
-            {!inBlocks && <>{editorHelp && <button className="icon-btn" disabled={busy} title={`${t("Code ordnen")} (Shift+Alt+F)`} aria-label={t("Code ordnen")} onClick={() => editor.current?.format()}><Icon name="format" size={16} /></button>}
-            <button className="icon-btn" disabled={busy} title="Rückgängig (Ctrl+Z)" aria-label="Rückgängig" onClick={() => editor.current?.undo()}><Icon name="undo" size={16} /></button>
-            <button className="icon-btn" disabled={busy} title="Wiederholen (Ctrl+Y)" aria-label="Wiederholen" onClick={() => editor.current?.redo()}><Icon name="redo" size={16} /></button></>}
+            {!inBlocks && !inFound && <>{editorHelp && <button className="icon-btn" disabled={busy} title={withKeys(t("Code ordnen"), "format")} aria-label={t("Code ordnen")} onClick={() => editor.current?.format()}><Icon name="format" size={16} /></button>}
+            <button className="icon-btn" disabled={busy} title={withKeys(t("Rückgängig"), "undo")} aria-label="Rückgängig" onClick={() => editor.current?.undo()}><Icon name="undo" size={16} /></button>
+            <button className="icon-btn" disabled={busy} title={withKeys(t("Wiederholen"), "redo")} aria-label="Wiederholen" onClick={() => editor.current?.redo()}><Icon name="redo" size={16} /></button></>}
           </div>
           {isIdf && <IdfPanel chip={settings.idfChip ?? ""} version={settings.idfVersion ?? ""} installs={idfInstalls} disabled={busy}
             change={next => setSettings({ ...settings, ...next })} />}
-          {inBlocks && isMain ? <RtosView tab={rtosTab} generator={generator} set={setGenerator} board={board} result={generateFrom(generator)} busy={busy}
+          {inFound ? <FoundView tab={rtosTab} found={found} sources={sources} path={sketch.path} cores={chipOf(layoutFor(board.id)).cores} busy={busy} change={setSource} setStatus={setStatus}
+            openAt={(path, line) => void run(() => openTab(path, line))} openFile={path => void run(() => openTab(path))}
+            editor={(id, text, change, actions) => <CodeEditor key={id} path={id} initial={text} readOnly={busy} change={change} actions={actions} dark={theme === "dark"} save={() => { if (canSave) askSave(); }} />} />
+          : inBlocks && isMain ? <RtosView found={found} openAt={(path, line) => {
+              if (path !== mainPath) return void run(() => openTab(path, line));
+              setRtosTab("text");
+              setTimeout(() => editor.current?.jump(line, 1), 80);
+            }} tab={rtosTab} generator={generator} set={setGenerator} board={board} result={generateFrom(generator)} busy={busy}
             main={block(sketch.path)!} mainActions={editor} editor={blockEditor} focus={blockFocus} setStatus={setStatus}
             blocks={Object.fromEntries(generator.tasks.flatMap(task => { const found = block(blockPath(task.name)); return found ? [[task.name, found]] : []; }))}
             add={kind => void run(() => addBlock(kind))} rename={(task, name) => void run(() => renameBlock(task, name))} remove={task => void run(() => removeBlock(task))}
@@ -1214,7 +1367,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
           openPrograms={() => { setLibraryProject(""); setBrowseFolder(""); changeView("programs"); }}
           openFile={() => void run(openFile)} createIdf={() => void run(createIdfProject)} />}
         {view === "builds" && <BuildsPage key={mainPath} sketchPath={mainPath} busy={busy} run={action => void run(action)} flashReason={archiveReason} port={port} flash={flashBuild} />}
-        {view === "settings" && <SettingsPage changeLanguage={next => { setLanguage(next); setShownLanguage(next); void showEnglish(next === "en"); }} current={{ sidebarOpen, panelOpen, panelTab, panelHeight }}
+        {view === "settings" && <SettingsPage claude={claude} changeLanguage={next => { setLanguage(next); setShownLanguage(next); void showEnglish(next === "en"); }} current={{ sidebarOpen, panelOpen, panelTab, panelHeight }}
           apply={(layout: WindowLayout) => { setSidebarOpen(layout.sidebarOpen); setPanelOpen(layout.panelOpen); setPanelTab(layout.panelTab); setPanelHeight(layout.panelHeight); }} />}
         {view === "extensions" && <ExtensionsPage loaded={extensions} changed={next => { registerBoards(next, boards); setExtensions(next); }} busy={busy} run={action => void run(action)} setStatus={setStatus}
           templateSource={sketch && !isIdf && isMain && !rtosMode ? { source, generator: settings.generator } : undefined} />}
@@ -1233,6 +1386,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
           busy={busy} versionsKey={versionsKey} run={action => void run(action)} refresh={refreshPrograms} canChangeSketch={canChangeSketch}
           show={showSketch} showEditor={() => setView("editor")} saveOpen={saveOpen} setStatus={setStatus}
           currentSource={currentSource} restore={restoreVersion} document={documentProject}
+          assignDevice={assignSketch} showDevices={() => changeView("devices")}
           multi={{
             ports,
             uidOn: (entry, all) => (devices.find(device => device.uid === assigned[entry.address]) ?? matchDevice(entry, all, devices))?.uid,
@@ -1251,7 +1405,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
           ? <PinDesigner key={`standalone-${profileBoard}`} pins={profilePins} board={profileBoard}
             disabled={busy} tools={profileControls} change={setProfilePins} />
           : hasLayout
-          ? <PinDesigner key={board.id} pins={pinAssignments} board={board.id} applied={hasPinDesign(source)} disabled={busy}
+          ? <PinDesigner key={board.id} pins={pinAssignments} found={pinsFromCode} board={board.id} applied={hasPinDesign(source)} disabled={busy}
             tools={layoutControls}
             switchView={() => { setLiveBoard(board.id); setView("live"); }}
             apply={() => void run(async () => { showSource(pinSource(source)); setView("editor"); setStatus("Pin-Code im Sketch aktualisiert"); })}
@@ -1294,7 +1448,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
             close={() => setLabelDevice(undefined)} run={action => void run(action)} />}
         </div>
         {view === "live" && <LivePins key={testBoard} board={testBoard}
-          pins={pinsFor(settings, testBoard)}
+          pins={testBoard === board.id ? pinsKnown : pinsFor(settings, testBoard)}
           usb={usb}
           busy={busy} testStatus={testStatus} startTest={(inputs, buses) => void run(() => startLiveTest(inputs, buses))}
           nativeUsb={!port || isNativeUsb(port)}
@@ -1307,7 +1461,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
       {(panel => panelApart ? <PopOut title="OpenMCI" close={() => setPanelApart(false)}>{panel}</PopOut> : panel)(<BottomPanel apart={panelApart} setApart={setPanelApart} tab={panelTab} setTab={setPanelTab} open={panelOpen} setOpen={setPanelOpen} height={panelHeight} setHeight={setPanelHeight}
         log={log} status={status} diagnostics={diagnostics} usb={usb} serialRef={serialOutput}
         simulatorRunning={simulator.running}
-        simulator={<SimulatorPanel simulator={simulator} pins={pinAssignments} blocked={busy ? "Es läuft gerade ein anderer Vorgang" : simulateReason} start={() => void run(simulate)} />}
+        simulator={<SimulatorPanel simulator={simulator} pins={pinsKnown} blocked={busy ? "Es läuft gerade ein anderer Vorgang" : simulateReason} start={() => void run(simulate)} />}
         plotter={<Suspense fallback={null}><PlotterPanel usb={usb} report={setStatus} /></Suspense>}
         search={<SearchPanel key={mainPath} path={sketch?.path} open={hit => { if (!busy && view !== "live") void run(() => openTab(hit.path, hit.line, hit.column)); }} />}
         jump={issue => {

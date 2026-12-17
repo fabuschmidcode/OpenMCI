@@ -46,6 +46,10 @@ type Shared = {
   closeSketch(paths: string[]): Promise<void>;
   /** Writes the documentation file of a project. */
   document(group: ProjectGroup): Promise<void>;
+  /** Binds a sketch to a registered ESP, or to none. */
+  assignDevice(path: string, uid?: string): Promise<void>;
+  /** Opens the page where a new ESP is registered. */
+  showDevices(): void;
   /** Ports and reporting for building or flashing all sketches of a project. */
   multi: Omit<MultiFlashProps, "devices" | "busy" | "run">;
 };
@@ -231,6 +235,31 @@ function MoveControl({ item, folders, busy, move }: { item: string; folders: str
   </>;
 }
 
+const newDevice = "@new";
+
+/** The ESP of a sketch, chosen right on its card. */
+function DevicePicker({ target, devices, busy, run, assignDevice, showDevices, multi }: Pick<Shared, "devices" | "busy" | "run" | "assignDevice" | "showDevices" | "multi">
+  & { target: ProjectGroup["targets"][number] }) {
+  const known = devices.some(device => device.uid === target.device);
+  const portOf = (uid: string) => multi.ports.find(port => multi.uidOn(port, multi.ports) === uid)?.address;
+  return <label className="device-picker" data-empty={!target.device} title="Klicken, um diesem Sketch einen ESP fest zuzuordnen">
+    <Icon name="devices" size={15} />
+    <select aria-label={`ESP für ${target.name}`} disabled={busy} value={target.device ?? ""} onChange={event => {
+      const uid = event.target.value;
+      if (uid === newDevice) showDevices();
+      else run(() => assignDevice(target.path, uid || undefined));
+    }}>
+      <option value="">{target.device ? "Kein fester ESP" : "ESP zuordnen …"}</option>
+      {devices.map(device => {
+        const port = portOf(device.uid);
+        return <option key={device.uid} value={device.uid}>{deviceCaption(device)}{port ? ` · ${port}` : ""}</option>;
+      })}
+      {target.device && !known && <option value={target.device}>Unbekanntes Gerät</option>}
+      <option value={newDevice}>Neuen ESP erfassen …</option>
+    </select>
+  </label>;
+}
+
 /** One project: its sketches, the comparer and flashing on the left, the history on the right. */
 function ProjectDetail(props: Shared & { group: ProjectGroup }) {
   const { group, groups, folders, devices, sketchPath, busy, versionsKey, select, setFolder, run, refresh, canChangeSketch, show, showEditor,
@@ -249,9 +278,10 @@ function ProjectDetail(props: Shared & { group: ProjectGroup }) {
     { project: group.name, sketch: first, version: sortVersions(group.versions.filter(name => /^V\d+$/i.test(name)))[0] ?? "" },
     { project: group.name, sketch: first, version: "" },
   ]);
-  const comparer = useRef<HTMLElement>(null);
+  const comparer = useRef<HTMLDetailsElement>(null);
   function compare(sketch: string, before: string, after: string) {
     setSides([{ project: group.name, sketch, version: before }, { project: group.name, sketch, version: after }]);
+    if (comparer.current) comparer.current.open = true;
     comparer.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -306,7 +336,6 @@ function ProjectDetail(props: Shared & { group: ProjectGroup }) {
           {!group.targets.length && <p className="muted">Dieses Projekt hat noch keinen Sketch.</p>}
           <div className="sketch-grid">
             {group.targets.map(target => {
-              const device = devices.find(entry => entry.uid === target.device);
               return <div className="sketch-card" key={target.path} data-active={isOpen(target.path)}>
                 <div className="sketch-card-head">
                   <Icon name="code" size={16} /><strong>{target.name}</strong>
@@ -316,8 +345,8 @@ function ProjectDetail(props: Shared & { group: ProjectGroup }) {
                 </div>
                 <p className="chip-row">
                   <span className="chip"><Icon name="boards" size={12} />{boards.find(profile => profile.id === target.board)?.name ?? "Kein Board"}</span>
-                  <span className={target.device ? "chip" : "chip chip-muted"}><Icon name="devices" size={12} />{target.device ? deviceCaption(device) || "Unbekanntes Gerät" : "Kein fester ESP"}</span>
                 </p>
+                <DevicePicker target={target} {...props} />
                 <button disabled={busy} onClick={() => run(async () => {
                   if (isOpen(target.path)) showEditor();
                   else await show(await invoke<Sketch>("open_sketch", { path: target.path }), `${title} · ${target.name} geöffnet`);
@@ -326,14 +355,15 @@ function ProjectDetail(props: Shared & { group: ProjectGroup }) {
             })}
           </div>
         </section>
-        {group.targets.length > 0 && <section className="card" ref={comparer}>
-          <div className="card-head"><h2><Icon name="compare" size={15} /> Sketches vergleichen</h2></div>
+        {group.targets.length > 0 && <details className="card fold-card" ref={comparer}>
+          <summary><Icon name="chevronDown" size={16} /><h2>Sketches vergleichen</h2></summary>
           <p className="muted">Wähle zwei Stände: denselben Sketch früher und jetzt, zwei Sketches dieses Projekts oder einen aus einem anderen Projekt.</p>
           <Comparer groups={groups} sides={sides} change={setSides} current={currentSource} refresh={versionsKey} />
-        </section>}
-        {group.targets.length > 0 && <section className="card">
+        </details>}
+        {group.targets.length > 0 && <details className="card fold-card">
+          <summary><Icon name="chevronDown" size={16} /><h2>Alle Sketches auf einmal kompilieren oder hochladen</h2></summary>
           <MultiFlash key={group.name} targets={group.targets} devices={devices} busy={busy} run={run} {...multi} />
-        </section>}
+        </details>}
       </div>
       <aside className="card project-side" aria-label="Verlauf">
         <div className="card-head"><h2>Verlauf</h2></div>

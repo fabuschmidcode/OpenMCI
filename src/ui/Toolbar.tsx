@@ -5,6 +5,7 @@
 import { t } from "../i18n";
 import type { ReactNode } from "react";
 import type { Theme } from "../theme";
+import { withKeys } from "../shortcuts";
 import { Icon } from "./icons";
 
 type Action = { run: () => void; disabled: boolean; reason?: string };
@@ -28,10 +29,10 @@ export function Toolbar({ sketchName, dirty, device, compile, upload, simulate, 
       {device && <span className="chip" title={t("Diesem Sketch zugeordneter ESP")}><Icon name="devices" size={13} />{device}</span>}
     </div>
     <div className="toolbar-main">
-      <button className="btn-run" disabled={compile.disabled} title={compile.reason ? t(compile.reason) : t("Kompilieren (Ctrl+R)")} onClick={compile.run}>
+      <button className="btn-run" disabled={compile.disabled} title={withKeys(t(compile.reason ?? "Kompilieren"), "compile")} onClick={compile.run}>
         <Icon name="check" /> {t("Kompilieren")}
       </button>
-      <button className="btn-upload" disabled={upload.disabled} title={upload.reason ? t(upload.reason) : t("Kompilieren und hochladen (Ctrl+U)")} onClick={upload.run}>
+      <button className="btn-upload" disabled={upload.disabled} title={withKeys(t(upload.reason ?? "Kompilieren und hochladen"), "upload")} onClick={upload.run}>
         <Icon name="upload" /> {t("Hochladen")}
       </button>
       <button className="btn-simulate" disabled={simulate.disabled} title={simulate.reason ? t(simulate.reason) : t("Ohne Board ausprobieren: läuft im Simulator auf diesem PC")} onClick={simulate.run}>
@@ -42,7 +43,7 @@ export function Toolbar({ sketchName, dirty, device, compile, upload, simulate, 
     <div className="toolbar-tools">
       <button className="icon-btn" disabled={create.disabled} title={t("Neuer Sketch oder neues Projekt")} aria-label={t("Neuer Sketch")} onClick={create.run}><Icon name="newFile" /></button>
       <button className="icon-btn" disabled={open.disabled} title={t("Projekte öffnen")} aria-label={t("Projekte öffnen")} onClick={open.run}><Icon name="open" /></button>
-      <button className="icon-btn" disabled={save.disabled} title={t("Speichern (Ctrl+S)")} aria-label={t("Speichern")} onClick={save.run}><Icon name="save" /></button>
+      <button className="icon-btn" disabled={save.disabled} title={withKeys(t("Speichern"), "save")} aria-label={t("Speichern")} onClick={save.run}><Icon name="save" /></button>
       <span className="toolbar-divider" aria-hidden="true" />
       <button className="icon-btn" onClick={toggleTheme} title={theme === "dark" ? t("Helles Design") : t("Dunkles Design")}
         aria-label={theme === "dark" ? t("Zu hellem Design wechseln") : t("Zu dunklem Design wechseln")}>

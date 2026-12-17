@@ -1253,7 +1253,7 @@ mod tests {
             &root.path().join("Kopie"),
         )
         .unwrap();
-        assert_eq!(read(&root.path().join("Kopie").join(SKETCHES), "Sender"), crate::BLINK);
+        assert_eq!(read(&root.path().join("Kopie").join(SKETCHES), "Sender"), crate::EMPTY_SKETCH);
         let listed = groups(root.path()).unwrap();
         let names: Vec<_> = listed.iter().map(|group| group.name.as_str()).collect();
         assert_eq!(names, ["ESP Now", "Kopie"]);
@@ -1319,7 +1319,7 @@ mod tests {
         assert_eq!(
             states(&history.versions[0].changes),
             [
-                format!("Debug new +{} -0", crate::BLINK.lines().count()),
+                format!("Debug new +{} -0", crate::EMPTY_SKETCH.lines().count()),
                 "Empfaenger same +0 -0".into(),
                 "Sender changed +2 -1".into(),
             ]

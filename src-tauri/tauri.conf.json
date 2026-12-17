@@ -1,6 +1,6 @@
 {
   "productName": "OpenMCI",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "identifier": "ch.corestudio.desktop",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
@@ -27,6 +27,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Fabian Schmid",
     "copyright": "Copyright (C) 2026 Fabian Schmid",
     "license": "GPL-3.0-or-later",
     "shortDescription": "The microcontroller IDE, rethought. For ESP32 and Arduino boards.",

@@ -104,7 +104,6 @@ export function MultiFlash({ targets, ports, devices, uidOn, busy, uploadBlocked
 
   if (!targets.length) return null;
   return <>
-    <h3>Alle Sketches auf einmal</h3>
     <p className="muted">Baut alle Sketches. Sketches für dasselbe Board laufen nacheinander. Beim Hochladen findet OpenMCI den Port über den zugeordneten ESP selbst. Du kannst ihn pro Sketch von Hand ändern.</p>
     {rows.map(row => {
       const { target } = row;

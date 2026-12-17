@@ -50,7 +50,7 @@ export function ConfigPage(props: Props) {
   return <div className="page">
     <header className="page-head">
       <h1>Konfiguration</h1>
-      <p>Einstellungen für diesen Sketch. Beim Speichern (Ctrl+S) schreibt OpenMCI den Code in eigene Dateien. Dein eigener Code bleibt unverändert.</p>
+      <p>Einstellungen für diesen Sketch. Beim Speichern schreibt OpenMCI den Code in eigene Dateien. Dein eigener Code bleibt unverändert.</p>
     </header>
     <div className="page-tabs" role="tablist">
       {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
