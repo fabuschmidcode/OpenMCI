@@ -15,7 +15,7 @@ import { addTab, afterClosing, fileName, isDirty, mainOf, resume, settingsDirty 
 import type { TestPin } from "./live";
 import type { Bus } from "./live-bus";
 import { isNativeUsb, useUsbMonitor } from "./usb-monitor";
-import { matchDevice, usbKey } from "./usb-discovery";
+import { matchDevice, portPairs, serialOnChip, usbKey } from "./usb-discovery";
 import { usePorts, usePortWatch } from "./ports";
 import { checkTargetPort, deviceCaption, uploadWarning } from "./device-target";
 import { backupName, leafName, nextVersionName } from "./library";
@@ -162,7 +162,6 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   const [versionsKey, setVersionsKey] = useState(0);
   const [liveBoard, setLiveBoard] = useState<string>();
   const [testStatus, setTestStatus] = useState("");
-  const serialOutput = useRef<HTMLPreElement>(null);
   const [settings, setSettings] = useState(defaultSettings);
   const [layoutName, setLayoutName] = useState("");
   const [layoutChoice, setLayoutChoice] = useState("");
@@ -253,15 +252,12 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
   useEffect(() => {
     if (view !== "live" && usb.connected && usb.armed) void usb.controlOutput({ action: "release" }).catch(() => undefined);
   }, [view, usb.armed]);
-  useEffect(() => {
-    if (monitorOpen && serialOutput.current) {
-      serialOutput.current.scrollTop = serialOutput.current.scrollHeight;
-    }
-  }, [monitorOpen, usb.lines]);
   function deviceAt(entry: SerialPort) {
     return devices.find(device => device.uid === assigned[entry.address]) ?? matchDevice(entry, ports, devices);
   }
   const targetDevice = port ? deviceAt(port) : undefined;
+  const pairs = portPairs(ports, entry => deviceAt(entry)?.uid, !settings.idfChip && serialOnChip(board.fqbn, settings.boardOptions?.[board.id]));
+  const flashPair = pairs.find(pair => pair.flash === port);
   const assignedDevice = devices.find(device => device.uid === settings.device);
   const portCheck = checkTargetPort(settings.device, portAddress, ports.map(entry => entry.address),
     address => { const entry = ports.find(candidate => candidate.address === address); return entry ? deviceAt(entry)?.uid : undefined; });
@@ -298,7 +294,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     });
     return () => { void listening.then(stop => stop(), () => undefined); };
   }, []);
-  // `core-studio.exe "<folder or sketch>"` opens that path, also when OpenMCI already runs.
+  // `OpenMCI.exe "<folder or sketch>"` opens that path, also when OpenMCI already runs.
   const openStartPath = useRef<() => void>(undefined);
   openStartPath.current = () => {
     // Waits for a running job or live test; the path stays with the backend until then.
@@ -1166,7 +1162,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
     setPins: pins => runForClaude(() => persistSettings(withPins(settings, board.id, pins))),
     blocked: { compile: compileReason, upload: uploadReason, change: liveRun ? "Beende zuerst den Live-Test" : undefined,
       simulate: simulateReason ?? (simulator.addon.ready ? undefined : "Der Simulator ist noch nicht installiert («Werkzeuge einrichten»)") },
-    serial: { connected: usb.connected, status: usb.status, lines: usb.lines, disconnect: usb.disconnect,
+    serial: { connected: usb.connected, status: usb.status, lines: usb.lines.map(line => line.text), disconnect: usb.disconnect,
       connect: port && !usb.active ? baud => { usb.connect(port, baud); showPanel("serial"); } : undefined },
     simulator,
     read: currentSource,
@@ -1252,7 +1248,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
           if (next === "libraries") setLibraryContext(undefined);
           changeView(next);
         }} />
-      {sidebarOpen && <ConnectionPanel ports={ports} portAddress={portAddress} setPortAddress={setPortAddress} deviceAt={deviceAt}
+      {sidebarOpen && <ConnectionPanel ports={ports} pairs={pairs} portAddress={portAddress} setPortAddress={setPortAddress} deviceAt={deviceAt}
         busy={busy} usbActive={usb.active} refreshPorts={() => void run(refreshPorts)} assignPort={() => changeView("devices")}
         toggleUsb={() => { usb.toggle(); showPanel("serial"); }}
         sketchOpen={!!sketch} devices={devices} inventoryLoaded={inventory.loaded} assigned={settings.device} espState={espState}
@@ -1480,7 +1476,7 @@ function Studio({ installed }: { installed: LoadedExtension[] }) {
         </Suspense>
       </main>
       {(panel => panelApart ? <PopOut title="OpenMCI" close={() => setPanelApart(false)}>{panel}</PopOut> : panel)(<BottomPanel apart={panelApart} setApart={setPanelApart} tab={panelTab} setTab={setPanelTab} open={panelOpen} setOpen={setPanelOpen} height={panelHeight} setHeight={setPanelHeight}
-        log={log} status={status} diagnostics={diagnostics} usb={usb} serialRef={serialOutput}
+        log={log} status={status} diagnostics={diagnostics} usb={usb} serialHint={flashPair && !liveRun ? `${t("Dieses Board hat zwei Anschlüsse. Den seriellen Monitor bekommst du meist über")} ${flashPair.monitor.address}.` : undefined}
         simulatorRunning={simulator.running}
         simulator={<SimulatorPanel simulator={simulator} pins={pinsKnown} blocked={busy ? "Es läuft gerade ein anderer Vorgang" : simulateReason} start={() => void run(simulate)} />}
         plotter={<Suspense fallback={null}><PlotterPanel usb={usb} report={setStatus} /></Suspense>}

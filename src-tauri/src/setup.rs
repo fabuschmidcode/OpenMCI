@@ -101,7 +101,7 @@ fn cli_version_string() -> Result<String, String> {
 }
 
 fn esptool_ready(data: Option<&Path>) -> bool {
-    std::env::var_os("CORE_STUDIO_ESPTOOL").is_some_and(|tool| Path::new(&tool).is_file())
+    std::env::var_os("OPENMCI_ESPTOOL").is_some_and(|tool| Path::new(&tool).is_file())
         || data.and_then(toolchain::find_esptool).is_some()
 }
 
@@ -269,7 +269,7 @@ fn install(app: &tauri::AppHandle, packages: &[String]) -> Result<BuildResult, S
     if !esptool_ready(None) {
         if let Some(tool) = toolchain::find_esptool(&data) {
             // Only this setup thread changes the variable; readers go through std's env lock.
-            std::env::set_var("CORE_STUDIO_ESPTOOL", tool);
+            std::env::set_var("OPENMCI_ESPTOOL", tool);
         }
     }
     let _ = app.emit("tool-setup", "✔ Fertig");
@@ -359,12 +359,12 @@ mod tests {
     }
 
     /// Installs the small AVR package into a fresh folder and builds Blink for the Uno.
-    /// Needs internet and an Arduino CLI in `CORE_STUDIO_ARDUINO_CLI`.
+    /// Needs internet and an Arduino CLI in `OPENMCI_ARDUINO_CLI`.
     #[test]
     #[ignore = "Benötigt Internet und Arduino CLI"]
     fn installs_avr_into_an_empty_folder_and_compiles_blink() {
         let home = tempfile::Builder::new().prefix("OpenMCI Test ").tempdir().unwrap();
-        let cli = std::env::var_os("CORE_STUDIO_ARDUINO_CLI").expect("CORE_STUDIO_ARDUINO_CLI fehlt");
+        let cli = std::env::var_os("OPENMCI_ARDUINO_CLI").expect("OPENMCI_ARDUINO_CLI fehlt");
         let run = |args: &[&str]| {
             let output = Command::new(&cli)
                 .args(args)

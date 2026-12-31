@@ -2,6 +2,7 @@
   "productName": "OpenMCI",
   "version": "0.7.0",
   "identifier": "ch.corestudio.desktop",
+  "mainBinaryName": "OpenMCI",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
     "devUrl": "http://localhost:1420",
@@ -38,6 +39,11 @@
     },
     "targets": [
       "nsis"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
   }
 }

@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chipPort, devicesWithMac, matchDevice, portKind, preferredNewPort, reconcilePorts, updateVerifiedDevice, usbKey } from "../src/usb-discovery.ts";
+import { chipPort, devicesWithMac, matchDevice, portKind, portPairs, preferredNewPort, reconcilePorts, serialOnChip, updateVerifiedDevice, usbKey } from "../src/usb-discovery.ts";
 
 const usb = (address, serialNumber) => ({
   address, protocol_label: "Serial", properties: { vid: "303a", pid: "1001", serialNumber },
@@ -99,4 +99,31 @@ test("prefers the ESP chip's own USB port over the converter of the same board",
   // Two chips or an unrelated third device: nothing is guessed.
   assert.equal(chipPort([chip, usb("COM10", "1C:DB:D4:00:00:02")]), undefined);
   assert.equal(preferredNewPort([bridge, chip, unknown]), undefined);
+});
+
+const twin = (address, vid, usbHub) => ({ address, protocol_label: "Serial", properties: { vid, pid: "1", serialNumber: address, ...(usbHub && { usbHub }) } });
+
+test("pairs the two ports of one board and names their roles", () => {
+  const chip = twin("COM18", "0x303A", "0020"), bridge = twin("COM19", "0x1A86", "0020");
+  const other = twin("COM12", "0x303A", "0022");
+  const none = () => undefined;
+  assert.deepEqual(portPairs([other, chip, bridge], none), [{ monitor: bridge, flash: chip, registered: false }]);
+  assert.deepEqual(portPairs([chip, bridge], none, true), [{ monitor: chip, flash: bridge, registered: false }]);
+  assert.deepEqual(portPairs([chip, bridge], () => "one"), [{ monitor: bridge, flash: chip, registered: true }]);
+});
+
+test("does not pair ports that may belong to different boards", () => {
+  const chip = twin("COM18", "0x303A", "0020"), bridge = twin("COM19", "0x1A86", "0020");
+  const none = () => undefined;
+  assert.deepEqual(portPairs([chip, bridge], port => port.address), []);
+  assert.deepEqual(portPairs([chip, bridge, twin("COM20", "0x10C4", "0020")], none), []);
+  assert.deepEqual(portPairs([chip, twin("COM12", "0x303A", "0020")], none), []);
+  assert.deepEqual(portPairs([twin("COM1", "0x303A"), twin("COM2", "0x1A86")], none), []);
+});
+
+test("Serial goes through the chip only with CDC on boot", () => {
+  assert.equal(serialOnChip("esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi"), false);
+  assert.equal(serialOnChip("esp32:esp32:esp32s3:PSRAM=opi,CDCOnBoot=cdc"), true);
+  assert.equal(serialOnChip("esp32:esp32:esp32s3:CDCOnBoot=cdc", { CDCOnBoot: "default" }), false);
+  assert.equal(serialOnChip("esp32:esp32:esp32s3", { CDCOnBoot: "cdc" }), true);
 });

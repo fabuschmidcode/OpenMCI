@@ -20,7 +20,7 @@ export function IdfPanel({ chip, version, installs, disabled, change }: {
       onChange={event => change({ idfChip: chip, idfVersion: event.target.value })} /></label>
     <span className="idf-status" role="status">
       {!installs ? "Suche Installationen …"
-        : !installs.length ? "ESP-IDF ist nicht installiert. Installiere es mit dem Espressif-Installer (C:\Espressif) oder setze CORE_STUDIO_IDF_ROOT."
+        : !installs.length ? "ESP-IDF ist nicht installiert. Installiere es mit dem Espressif-Installer (C:\Espressif) oder setze OPENMCI_IDF_ROOT."
         : used ? `Baut mit ESP-IDF ${used.version}` + (installs.length > 1 ? ` · installiert: ${installs.map(entry => entry.version).join(", ")}` : "")
         : `Version ${version.trim()} fehlt · installiert: ${installs.map(entry => entry.version).join(", ")}`}
     </span>

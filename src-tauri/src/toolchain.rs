@@ -5,7 +5,7 @@
 //! Arduino tool environments that can be installed side by side.
 //!
 //! The standard environment is the one the starter configures through environment variables.
-//! Further environments live under `<CORE_STUDIO_TOOLCHAIN>/envs/<name>/` with their own
+//! Further environments live under `<OPENMCI_TOOLCHAIN>/envs/<name>/` with their own
 //! `cli/arduino-cli.exe` and `data/` folder, so two board package versions can coexist.
 
 use crate::arduino::ToolVersions;
@@ -25,7 +25,7 @@ pub(crate) const ESP32_INDEX: &str =
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ToolSource {
-    /// `Start-OpenMCI.cmd` or another caller set `CORE_STUDIO_ARDUINO_CLI`.
+    /// `Start-OpenMCI.cmd` or another caller set `OPENMCI_ARDUINO_CLI`.
     Starter,
     /// The CLI shipped with the installer, using the managed folders below the app data.
     Bundled,
@@ -53,7 +53,7 @@ fn is_set_up(data: &Path) -> bool {
         .all(|file| data.join(file).is_file())
 }
 
-/// Folder of the managed tools: `CORE_STUDIO_TOOLS_HOME` or `<app data>/toolchain`.
+/// Folder of the managed tools: `OPENMCI_TOOLS_HOME` or `<app data>/toolchain`.
 pub(crate) fn tools_home(app_data: &Path, configured: Option<OsString>) -> PathBuf {
     configured
         .filter(|path| !path.is_empty())
@@ -87,15 +87,15 @@ pub(crate) fn managed_env_vars(
     }
     let data = home.join("data");
     let mut vars = vec![
-        ("CORE_STUDIO_ARDUINO_CLI", bundled_cli.into()),
+        ("OPENMCI_ARDUINO_CLI", bundled_cli.into()),
         ("ARDUINO_DIRECTORIES_DATA", data.clone().into()),
         ("ARDUINO_DIRECTORIES_DOWNLOADS", home.join("downloads").into()),
         ("ARDUINO_DIRECTORIES_USER", home.join("user").into()),
         ("ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS", ESP32_INDEX.into()),
-        ("CORE_STUDIO_TOOLCHAIN", home.into()),
+        ("OPENMCI_TOOLCHAIN", home.into()),
     ];
     if let Some(esptool) = find_esptool(&data) {
-        vars.push(("CORE_STUDIO_ESPTOOL", esptool.into()));
+        vars.push(("OPENMCI_ESPTOOL", esptool.into()));
     }
     vars
 }
@@ -103,7 +103,7 @@ pub(crate) fn managed_env_vars(
 /// Runs once in `main` before any thread starts: uses the CLI shipped with the installer unless
 /// the starter configured one. Without either, `arduino-cli` from PATH stays in use.
 pub(crate) fn configure_startup(context: &tauri::Context<tauri::Wry>) {
-    let starter = std::env::var_os("CORE_STUDIO_ARDUINO_CLI").is_some_and(|cli| !cli.is_empty());
+    let starter = std::env::var_os("OPENMCI_ARDUINO_CLI").is_some_and(|cli| !cli.is_empty());
     let resources =
         tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default());
     let app_data = std::env::var_os("LOCALAPPDATA")
@@ -112,7 +112,7 @@ pub(crate) fn configure_startup(context: &tauri::Context<tauri::Wry>) {
         let _ = SOURCE.set(if starter { ToolSource::Starter } else { ToolSource::Path });
         return;
     };
-    let home = tools_home(&app_data, std::env::var_os("CORE_STUDIO_TOOLS_HOME"));
+    let home = tools_home(&app_data, std::env::var_os("OPENMCI_TOOLS_HOME"));
     let vars = managed_env_vars(starter, &resources.join("tools").join(cli_name()), &home);
     let source = if starter {
         ToolSource::Starter
@@ -143,7 +143,7 @@ pub(crate) struct ArduinoEnv {
 pub(crate) fn standard() -> ArduinoEnv {
     ArduinoEnv {
         name: STANDARD.into(),
-        cli: std::env::var_os("CORE_STUDIO_ARDUINO_CLI").unwrap_or_else(|| "arduino-cli".into()),
+        cli: std::env::var_os("OPENMCI_ARDUINO_CLI").unwrap_or_else(|| "arduino-cli".into()),
         dirs: Vec::new(),
     }
 }
@@ -183,7 +183,7 @@ pub(crate) fn extra_envs(root: &Path) -> Vec<ArduinoEnv> {
 /// The standard environment first, then all extra environments.
 pub(crate) fn arduino_envs() -> Vec<ArduinoEnv> {
     let mut envs = vec![standard()];
-    if let Some(root) = std::env::var_os("CORE_STUDIO_TOOLCHAIN") {
+    if let Some(root) = std::env::var_os("OPENMCI_TOOLCHAIN") {
         envs.extend(extra_envs(Path::new(&root)));
     }
     envs
@@ -279,11 +279,11 @@ mod tests {
 
         let vars = managed_env_vars(false, &cli, &home);
         let value = |name: &str| vars.iter().find(|(key, _)| *key == name).map(|(_, value)| value.clone());
-        assert_eq!(value("CORE_STUDIO_ARDUINO_CLI"), Some(cli.clone().into()));
+        assert_eq!(value("OPENMCI_ARDUINO_CLI"), Some(cli.clone().into()));
         assert_eq!(value("ARDUINO_DIRECTORIES_DATA"), Some(home.join("data").into()));
         assert_eq!(value("ARDUINO_DIRECTORIES_USER"), Some(home.join("user").into()));
         assert_eq!(value("ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS"), Some(ESP32_INDEX.into()));
-        assert_eq!(value("CORE_STUDIO_ESPTOOL"), None, "ESP32-Paket fehlt noch");
+        assert_eq!(value("OPENMCI_ESPTOOL"), None, "ESP32-Paket fehlt noch");
     }
 
     #[test]

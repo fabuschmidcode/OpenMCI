@@ -41,6 +41,39 @@ export function portKind(port: SerialPort): "chip" | "bridge" | "" {
   return vid === "303a" ? "chip" : bridgeVendors.includes(vid) ? "bridge" : "";
 }
 
+export type PortPair = { monitor: SerialPort; flash: SerialPort; /** Known from "My devices" rather than from the shared USB hub. */ registered: boolean };
+
+/**
+ * Finds boards that show up with two ports. Either both ports belong to the same registered
+ * device, or they are the only two on one USB hub: such boards carry a small hub of their own.
+ * @param serialOnChip the sketch sends Serial through the USB port of the chip (CDCOnBoot)
+ */
+export function portPairs(ports: SerialPort[], uidOf: (port: SerialPort) => string | undefined, serialOnChip = false): PortPair[] {
+  const groups = (key: (port: SerialPort) => string | undefined) => {
+    const found = new Map<string, SerialPort[]>();
+    for (const port of ports) {
+      const name = key(port);
+      if (name) found.set(name, [...(found.get(name) ?? []), port]);
+    }
+    return [...found.values()].filter(group => group.length === 2);
+  };
+  const pairs: PortPair[] = [];
+  const add = (group: SerialPort[], registered: boolean) => {
+    const chip = group.find(port => portKind(port) === "chip"), bridge = group.find(port => portKind(port) === "bridge");
+    if (!chip || !bridge || pairs.some(pair => group.includes(pair.monitor) || group.includes(pair.flash))) return;
+    const [first, second] = [uidOf(chip), uidOf(bridge)];
+    if (first && second && first !== second) return;
+    pairs.push(serialOnChip ? { monitor: chip, flash: bridge, registered } : { monitor: bridge, flash: chip, registered });
+  };
+  groups(uidOf).forEach(group => add(group, true));
+  groups(port => port.properties.usbHub).forEach(group => add(group, false));
+  return pairs;
+}
+
+/** Whether Serial of an Arduino sketch leaves through the USB port of the chip itself. */
+export const serialOnChip = (fqbn: string, options: Record<string, string> = {}) =>
+  (options.CDCOnBoot ?? /[:,]CDCOnBoot=(\w+)/.exec(fqbn)?.[1]) === "cdc";
+
 /** The only port among these that leads straight into an ESP chip, if there is exactly one. */
 export function chipPort(ports: SerialPort[]) {
   const direct = ports.filter(port => portKind(port) === "chip");

@@ -73,9 +73,9 @@ pub(crate) fn find_installs(roots: &[PathBuf]) -> Vec<IdfInstall> {
     found
 }
 
-/// `CORE_STUDIO_IDF_ROOT`, `IDF_PATH` and the default Espressif installer folder.
+/// `OPENMCI_IDF_ROOT`, `IDF_PATH` and the default Espressif installer folder.
 pub(crate) fn idf_installs() -> Vec<IdfInstall> {
-    let mut roots: Vec<PathBuf> = ["CORE_STUDIO_IDF_ROOT", "IDF_PATH"]
+    let mut roots: Vec<PathBuf> = ["OPENMCI_IDF_ROOT", "IDF_PATH"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
@@ -98,7 +98,7 @@ pub(crate) fn select_install(wanted: &str, installs: &[IdfInstall]) -> Result<Id
             let known: Vec<String> = installs.iter().map(|i| i.version.to_string()).collect();
             let wanted = if wanted.is_empty() { "irgendeine Version" } else { wanted };
             if known.is_empty() {
-                format!("ESP-IDF ({wanted}) wurde nicht gefunden. Installiere ESP-IDF mit dem Espressif-Installer oder setze CORE_STUDIO_IDF_ROOT.")
+                format!("ESP-IDF ({wanted}) wurde nicht gefunden. Installiere ESP-IDF mit dem Espressif-Installer oder setze OPENMCI_IDF_ROOT.")
             } else {
                 format!("ESP-IDF {wanted} wurde nicht gefunden. Installiert: {}.", known.join(", "))
             }
@@ -211,7 +211,7 @@ pub(crate) fn flash_files(flash_args: &str) -> Vec<String> {
 }
 
 fn esptool() -> Command {
-    hidden_command(std::env::var_os("CORE_STUDIO_ESPTOOL").unwrap_or_else(|| "esptool".into()))
+    hidden_command(std::env::var_os("OPENMCI_ESPTOOL").unwrap_or_else(|| "esptool".into()))
 }
 
 pub(crate) fn flash_command(chip: &str, port: &str, artifacts: &Path) -> Command {
@@ -282,7 +282,7 @@ mod tests {
         assert!(select_install("5.1.40", &installs).is_err());
         let missing = select_install("4.4", &installs).unwrap_err();
         assert!(missing.contains("5.3.1, 5.1.4"), "{missing}");
-        assert!(select_install("", &[]).unwrap_err().contains("CORE_STUDIO_IDF_ROOT"));
+        assert!(select_install("", &[]).unwrap_err().contains("OPENMCI_IDF_ROOT"));
     }
 
     #[test]

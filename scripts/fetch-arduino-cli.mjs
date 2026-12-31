@@ -33,7 +33,7 @@ else {
 const actual = createHash("sha256").update(data).digest("hex");
 if (actual !== sha256) throw new Error(`Falsche Prüfsumme: ${actual}`);
 
-const temp = mkdtempSync(join(tmpdir(), "core-studio-"));
+const temp = mkdtempSync(join(tmpdir(), "openmci-"));
 try {
   const zip = join(temp, "arduino-cli.zip");
   writeFileSync(zip, data);

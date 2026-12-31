@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ask } from "./dialogs";
 import { Icon } from "./ui/icons";
 import boards from "./boards.json";
-import { chipPort, deviceHasUsbKey, devicesWithMac, matchDevice, portKind, preferredNewPort, updateVerifiedDevice, usbKey, usbMac } from "./usb-discovery";
+import { chipPort, deviceHasUsbKey, devicesWithMac, matchDevice, portKind, portPairs, preferredNewPort, updateVerifiedDevice, usbKey, usbMac } from "./usb-discovery";
 
 export type SerialPort = {
   address: string;
@@ -385,6 +385,11 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
     setMessage(`«${device.name}» gelöscht.`);
   }
   const stored = draft && devices.find(entry => entry.uid === draft.uid);
+  const pairs = portPairs(ports, port => deviceAt(port)?.uid);
+  const partner = (port: SerialPort) => {
+    const pair = pairs.find(entry => entry.monitor === port || entry.flash === port);
+    return pair ? ` · gehört zu ${(pair.monitor === port ? pair.flash : pair.monitor).address}` : "";
+  };
   const fresh = ports.filter(entry => newUsbPorts.includes(entry.address) && !matchDevice(entry, ports, devices));
 
   return <>
@@ -392,7 +397,7 @@ export function DeviceInventory({ devices, ports, board, selectedPort, newUsbPor
       {!draft && fresh.length > 1 && <button disabled={scanning || !!watch} title="Wählt unter den neuen Ports den direkten Anschluss des ESP-Chips, nicht den USB-Wandler" onClick={identifyChip}>Echten Chip identifizieren</button>}</div>
     {!draft && fresh.map(entry =>
       <div className="board-row" key={entry.address}>
-        <span>Neuer USB-Seriell-Port · {entry.address}{kindLabel[portKind(entry)]}</span>
+        <span>Neuer USB-Seriell-Port · {entry.address}{kindLabel[portKind(entry)]}{partner(entry)}</span>
         <div className="pin-tools">
           <button disabled={scanning || !!watch} onClick={() => register(entry)}>Registrieren</button>
           <button onClick={() => dismissUsbPort(entry.address)}>Ausblenden</button>

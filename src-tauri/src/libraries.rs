@@ -505,7 +505,7 @@ mod tests {
                 vec![
                     "ArduinoJson.h".into(),
                     "LocalExample.h".into(),
-                    "CoreStudioUnknownHeader.h".into(),
+                    "OpenMCIUnknownHeader.h".into(),
                 ],
                 auto_headers,
             ))

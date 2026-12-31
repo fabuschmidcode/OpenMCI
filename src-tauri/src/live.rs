@@ -49,6 +49,8 @@ pub struct SerialBatch {
     outputs: Vec<OutputReport>,
     armed: Option<bool>,
     lines: Vec<String>,
+    /// Text without a line end yet, such as a prompt. Only set once the board pauses.
+    partial: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -326,9 +328,9 @@ fn diagnostic_sketch(
 }
 
 const FIRMWARE_FILES: [&str; 3] = [
-    "CoreStudioLiveTest.ino.bin",
-    "CoreStudioLiveTest.ino.bootloader.bin",
-    "CoreStudioLiveTest.ino.partitions.bin",
+    "OpenMCILiveTest.ino.bin",
+    "OpenMCILiveTest.ino.bootloader.bin",
+    "OpenMCILiveTest.ino.partitions.bin",
 ];
 
 fn cached_firmware(folder: &Path, key: &str) -> bool {
@@ -367,9 +369,9 @@ fn flash_live_cached(
     let target = cache.join(format!("{:016x}", hash.finish()));
 
     let project = tempfile::tempdir().map_err(describe)?;
-    let folder = project.path().join("CoreStudioLiveTest");
+    let folder = project.path().join("OpenMCILiveTest");
     fs::create_dir(&folder).map_err(describe)?;
-    let path = folder.join("CoreStudioLiveTest.ino");
+    let path = folder.join("OpenMCILiveTest.ino");
     fs::write(&path, source).map_err(describe)?;
     if cached_firmware(&target, &key) {
         let mut result = flash_compiled(&path, port, fqbn, &target)?;
@@ -532,7 +534,7 @@ impl Session {
         let size = match self.port.read(&mut buffer) {
             Ok(size) => size,
             Err(error) if error.kind() == io::ErrorKind::TimedOut => {
-                return Ok(SerialBatch::default())
+                return Ok(SerialBatch { partial: Some(self.framing.partial()), ..SerialBatch::default() })
             }
             Err(error) => return Err(error),
         };
@@ -584,7 +586,29 @@ impl Session {
     }
 }
 
+/// Longest text the serial monitor sends at once, including the line end.
+const MAX_TEXT: usize = 1024;
+
+/// Checks what the user typed. Lines starting with CS_ steer the test program and would bypass
+/// the range checks of the outputs, so they are only sent by OpenMCI itself.
+fn check_text(text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        return Err("Gib zuerst einen Text ein.".into());
+    }
+    if text.len() > MAX_TEXT {
+        return Err("Der Text ist zu lang. Möglich sind höchstens 1024 Byte.".into());
+    }
+    if text.split(['\n', '\r']).any(|line| line.trim_start().starts_with("CS_")) {
+        return Err("Befehle, die mit «CS_» beginnen, sind für die Live-Pins reserviert.".into());
+    }
+    Ok(())
+}
+
 impl LineBuffer {
+    fn partial(&self) -> String {
+        String::from_utf8_lossy(&self.line).trim_end_matches('\r').to_owned()
+    }
+
     fn push(&mut self, bytes: &[u8]) -> SerialBatch {
         let mut batch = SerialBatch::default();
         for byte in bytes {
@@ -730,9 +754,54 @@ pub async fn control_live_output(
     .map_err(|error| error.to_string())?
 }
 
+/// Sends text from the serial monitor to the board, exactly as given.
+#[tauri::command]
+pub async fn send_live_text(
+    session_id: String,
+    text: String,
+    state: State<'_, Arc<Sessions>>,
+) -> Result<(), String> {
+    check_text(&text)?;
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut session = state.0.lock().map_err(|error| error.to_string())?;
+        let live = session
+            .as_mut()
+            .filter(|live| live.id == session_id)
+            .ok_or("Live-Verbindung beendet.")?;
+        // At a low baud rate a long text takes longer than the short timeout for reading.
+        let reading = live.port.timeout();
+        live.port.set_timeout(Duration::from_secs(4)).map_err(|error| error.to_string())?;
+        let sent = live.port.write_all(text.as_bytes());
+        live.port.set_timeout(reading).map_err(|error| error.to_string())?;
+        sent.map_err(|error| format!("Das Board hat den Text nicht angenommen. {}", describe(error)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_text_is_checked_before_it_is_sent() {
+        assert!(check_text("led an\r\n").is_ok());
+        assert!(check_text("\n").is_ok());
+        assert!(check_text("").is_err());
+        assert!(check_text(&"x".repeat(1025)).is_err());
+        assert!(check_text("CS_SET,4,1\n").is_err());
+        assert!(check_text("ok\r CS_ARM").is_err());
+    }
+
+    #[test]
+    fn a_prompt_without_line_end_is_kept_as_partial_text() {
+        let mut buffer = LineBuffer::default();
+        assert_eq!(buffer.push(b"fertig\nName? ").lines, ["fertig"]);
+        assert_eq!(buffer.partial(), "Name? ");
+        assert_eq!(buffer.push(b"\n").lines, ["Name? "]);
+        assert_eq!(buffer.partial(), "");
+    }
 
     fn pin_sketch(board: &str, pins: &[TestPin]) -> Result<String, String> {
         diagnostic_sketch(board, pins, &[], false)
@@ -842,9 +911,9 @@ mod tests {
         ];
         for (board, buses) in cases {
             let root = tempfile::tempdir().unwrap();
-            let folder = root.path().join("CoreStudioLiveTest");
+            let folder = root.path().join("OpenMCILiveTest");
             fs::create_dir(&folder).unwrap();
-            let path = folder.join("CoreStudioLiveTest.ino");
+            let path = folder.join("OpenMCILiveTest.ino");
             fs::write(&path, diagnostic_sketch(board, &[], &buses, true).unwrap()).unwrap();
             let fqbn = with_options(&profile_fqbn(board).unwrap(), &board_pins(board).unwrap().usb_options);
             let result = compile(path, &fqbn, None).unwrap();
@@ -904,9 +973,9 @@ mod tests {
     #[ignore = "Benötigt Arduino CLI und den ESP32-Core"]
     fn generated_live_test_compiles_for_xiao() {
         let root = tempfile::tempdir().unwrap();
-        let folder = root.path().join("CoreStudioLiveTest");
+        let folder = root.path().join("OpenMCILiveTest");
         fs::create_dir(&folder).unwrap();
-        let path = folder.join("CoreStudioLiveTest.ino");
+        let path = folder.join("OpenMCILiveTest.ino");
         fs::write(
             &path,
             pin_sketch(
@@ -957,9 +1026,9 @@ mod tests {
         ];
         for (board, options, pins) in cases {
             let root = tempfile::tempdir().unwrap();
-            let folder = root.path().join("CoreStudioLiveTest");
+            let folder = root.path().join("OpenMCILiveTest");
             fs::create_dir(&folder).unwrap();
-            let path = folder.join("CoreStudioLiveTest.ino");
+            let path = folder.join("OpenMCILiveTest.ino");
             fs::write(&path, pin_sketch(board, &pins).unwrap()).unwrap();
             let fqbn = with_options(&profile_fqbn(board).unwrap(), options);
             assert_eq!(options, board_pins(board).unwrap().usb_options);

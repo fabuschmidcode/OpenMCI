@@ -7,13 +7,14 @@ import { useEffect, useRef, useState } from "react";
 import type { SerialPort } from "./devices";
 import { newRecorder, record, type Recorder } from "./plotter";
 import { applyReport, parseBusLine, type BusData } from "./live-bus";
+import type { SerialLine } from "./serial-text";
 import { isDiagLine, parseCycle, parseTask, type CycleReport, type TaskReport } from "./diag-lines";
 
 type Sample = { gpio: number; kind: "d" | "u" | "a" | "t"; value: number };
 type Reading = Sample & { seen: number };
 type Output = { gpio: number; kind: "D" | "P" | "A"; value: number | null };
 type OutputReading = Output & { seen: number };
-type SerialBatch = { samples: Sample[]; outputs: Output[]; armed: boolean | null; lines: string[] };
+type SerialBatch = { samples: Sample[]; outputs: Output[]; armed: boolean | null; lines: string[]; partial?: string | null };
 type Connection = { id: string; port: SerialPort; baud: number };
 
 /** Connected through the USB port of the chip itself rather than a USB-to-serial converter. */
@@ -29,7 +30,10 @@ export function useUsbMonitor(port?: SerialPort) {
   const [readings, setReadings] = useState<Record<number, Reading>>({});
   const [outputs, setOutputs] = useState<Record<number, OutputReading>>({});
   const [armed, setArmed] = useState<{ value: boolean; seen: number }>();
-  const [lines, setLines] = useState<string[]>([]);
+  const [lines, setLines] = useState<SerialLine[]>([]);
+  const lineId = useRef(0);
+  /** Text the board sent without a line end, such as a prompt. */
+  const [partial, setPartial] = useState("");
   const [tasks, setTasks] = useState<Record<string, TaskReport & { seen: number }>>({});
   const [cycles, setCycles] = useState<Record<string, CycleReport & { seen: number }>>({});
   /** What the test program reports about its interfaces, by their number. */
@@ -51,6 +55,7 @@ export function useUsbMonitor(port?: SerialPort) {
     setOutputs({});
     setArmed(undefined);
     setLines([]);
+    setPartial("");
     setTasks({});
     setCycles({});
     setBuses({});
@@ -112,7 +117,12 @@ export function useUsbMonitor(port?: SerialPort) {
         if (times.length) setCycles(current => ({ ...current, ...Object.fromEntries(times.map(report => [report.name, { ...report, seen }])) }));
         const busReports = batch.lines.map(parseBusLine).filter(report => report !== undefined);
         if (busReports.length) setBuses(current => busReports.reduce((all, report) => applyReport(all, report, seen), current));
-        if (batch.lines.length) setLines(current => [...current.slice(-1000), ...batch.lines]);
+        if (batch.lines.length) {
+          const added = batch.lines.map(text => ({ id: ++lineId.current, at: seen, text }));
+          setLines(current => [...current.slice(-1000), ...added]);
+          setPartial("");
+        }
+        if (typeof batch.partial === "string") setPartial(batch.partial);
         timer = setTimeout(read, 40);
       } catch (error) {
         failed(error);
@@ -147,11 +157,17 @@ export function useUsbMonitor(port?: SerialPort) {
     await invoke("control_live_output", { sessionId: connection.id, command });
   }
 
+  /** Sends text to the board exactly as given, including its line end. */
+  async function send(text: string) {
+    if (!connection || !connected) throw new Error("Verbinde zuerst den USB-Port.");
+    await invoke("send_live_text", { sessionId: connection.id, text });
+  }
+
   return { active: !!connection, connected, readings, outputs,
     armed: connected && !!armed?.value && now - armed.seen <= 800,
-    controlOutput, lines: showRaw ? lines : lines.filter(line => !isDiagLine(line)), showRaw, setShowRaw,
+    controlOutput, send, partial: showRaw || !partial.startsWith("CS_") ? partial : "", lines: showRaw ? lines : lines.filter(line => !isDiagLine(line.text)), showRaw, setShowRaw,
     plot: { recorder: recorder.current, span, setSpan, restart: (next: Recorder) => { recorder.current = next; } }, tasks, cycles,
-    buses, clearBus: (bus: number) => setBuses(current => ({ ...current, [bus]: { ...current[bus], bytes: [], frames: [] } })), now, status, baud, setBaud, clear: () => setLines([]), toggle, connect, disconnect };
+    buses, clearBus: (bus: number) => setBuses(current => ({ ...current, [bus]: { ...current[bus], bytes: [], frames: [] } })), now, status, baud, setBaud, clear: () => { setLines([]); setPartial(""); }, toggle, connect, disconnect };
 }
 
 export type UsbMonitor = ReturnType<typeof useUsbMonitor>;

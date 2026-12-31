@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Fabian Schmid
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Interface for Claude Code. Claude starts `core-studio.exe --mcp`, which speaks the Model Context
+//! Interface for Claude Code. Claude starts `OpenMCI.exe --mcp`, which speaks the Model Context
 //! Protocol on stdin and stdout and hands every tool call to the running window. The two processes
 //! talk over a named pipe of this PC; nothing listens on the network. The window itself carries out
 //! the calls (src/claude-tools.ts), and only while the user has allowed it in the settings.

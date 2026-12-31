@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Fabian Schmid
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Opens a folder or sketch file given on the command line: `core-studio.exe "S:\Projekte\Blink"`.
+//! Opens a folder or sketch file given on the command line: `OpenMCI.exe "S:\Projekte\Blink"`.
 //! A second start hands its argument to the running window (single-instance plugin), which then
 //! takes it with [`take_start_path`]. Nothing is compiled or flashed.
 
@@ -116,15 +116,15 @@ mod tests {
     #[test]
     fn reads_the_first_path_after_the_program() {
         let cwd = Path::new(r"C:\Arbeit");
-        assert_eq!(requested(args(&["core-studio.exe"]), cwd), None);
-        assert_eq!(requested(args(&["core-studio.exe", "--mcp"]), cwd), None);
-        assert_eq!(requested(args(&["core-studio.exe", "  "]), cwd), None);
+        assert_eq!(requested(args(&["OpenMCI.exe"]), cwd), None);
+        assert_eq!(requested(args(&["OpenMCI.exe", "--mcp"]), cwd), None);
+        assert_eq!(requested(args(&["OpenMCI.exe", "  "]), cwd), None);
         assert_eq!(
-            requested(args(&["core-studio.exe", r"S:\05 Projekte\Gerät Ä\Blink"]), cwd),
+            requested(args(&["OpenMCI.exe", r"S:\05 Projekte\Gerät Ä\Blink"]), cwd),
             Some(PathBuf::from(r"S:\05 Projekte\Gerät Ä\Blink"))
         );
         assert_eq!(
-            requested(args(&["core-studio.exe", "--flag", r"S:\Blink\Blink.ino"]), cwd),
+            requested(args(&["OpenMCI.exe", "--flag", r"S:\Blink\Blink.ino"]), cwd),
             Some(PathBuf::from(r"S:\Blink\Blink.ino"))
         );
     }

@@ -214,7 +214,55 @@ pub(crate) fn serial_ports() -> Result<Vec<SerialPort>, String> {
         })
         .collect::<Vec<_>>();
     fill_usb_serials(&mut ports, &serials);
+    #[cfg(windows)]
+    for port in &mut ports {
+        if let Some(hub) = usb_hub(port) {
+            port.properties.insert("usbHub".into(), hub);
+        }
+    }
     Ok(ports)
+}
+
+/// "Port_#0002.Hub_#0029" → "0029"
+fn hub_number(location: &str) -> Option<String> {
+    let (_, hub) = location.split_once(".Hub_#")?;
+    (!hub.is_empty() && hub.bytes().all(|byte| byte.is_ascii_digit())).then(|| hub.to_owned())
+}
+
+/// The USB hub Windows sees this port on. Boards with two serial ports on one plug carry a small
+/// hub, so both ports report the same one. Read from the registry; nothing is sent to the device.
+#[cfg(windows)]
+fn usb_hub(port: &SerialPort) -> Option<String> {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let id = |name: &str| {
+        let text = port.properties.get(name)?.trim();
+        let digits = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
+        u16::from_str_radix(digits, 16).ok()
+    };
+    let path = format!(r"SYSTEM\CurrentControlSet\Enum\USB\VID_{:04X}&PID_{:04X}", id("vid")?, id("pid")?);
+    let model = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(path).ok()?;
+    let location = |name: &str| -> Option<String> {
+        hub_number(&model.open_subkey(name).ok()?.get_value::<String, _>("LocationInformation").ok()?)
+    };
+    let serial = port.properties.get("serialNumber").map_or("", |serial| serial.trim());
+    if !serial.is_empty() && !serial.contains('\\') {
+        if let Some(hub) = location(serial) {
+            return Some(hub);
+        }
+    }
+    // Without a serial number Windows makes up a name. Devices of the past stay listed, so the
+    // COM port has to lead to exactly one entry.
+    let mut names = model.enum_keys().flatten().filter(|name| {
+        model
+            .open_subkey(format!(r"{name}\Device Parameters"))
+            .and_then(|key| key.get_value::<String, _>("PortName"))
+            .is_ok_and(|address| address == port.address)
+    });
+    let name = names.next()?;
+    if names.next().is_some() {
+        return None;
+    }
+    location(&name)
 }
 
 /// Arduino CLI reports no serial number for composite USB devices such as the built-in USB port
@@ -327,6 +375,13 @@ pub(crate) fn cli_version_in(env: &ArduinoEnv) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_hub_number_from_the_windows_location() {
+        assert_eq!(hub_number("Port_#0002.Hub_#0029").as_deref(), Some("0029"));
+        assert_eq!(hub_number("0000.0014.0000.013.004.003.001.000.000"), None);
+        assert_eq!(hub_number("Port_#0002.Hub_#"), None);
+    }
 
     #[test]
     fn commands_of_an_extra_environment_use_its_own_folders() {

@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import type { Device, SerialPort } from "../devices";
 import { deviceCaption } from "../device-target";
 import type { EspState } from "./StatusBar";
+import type { PortPair } from "../usb-discovery";
 import { withKeys } from "../shortcuts";
 import { Icon } from "./icons";
 
@@ -19,16 +20,19 @@ const espBadge: Record<EspState, [string, string]> = {
 
 /** Left side panel: USB port, the ESP that belongs to the sketch, and connect/monitor buttons. */
 export function ConnectionPanel({
-  ports, portAddress, setPortAddress, deviceAt, busy, usbActive, toggleUsb, refreshPorts, assignPort,
+  ports, pairs, portAddress, setPortAddress, deviceAt, busy, usbActive, toggleUsb, refreshPorts, assignPort,
   sketchOpen, devices, inventoryLoaded, assigned, setAssigned, espState, warnings, boardName, openBoards, monitorOpen, toggleMonitor,
 }: {
-  ports: SerialPort[]; portAddress: string; setPortAddress: (address: string) => void; deviceAt: (port: SerialPort) => Device | undefined;
+  ports: SerialPort[]; pairs: PortPair[]; portAddress: string; setPortAddress: (address: string) => void; deviceAt: (port: SerialPort) => Device | undefined;
   busy: boolean; usbActive: boolean; toggleUsb: () => void; refreshPorts: () => void; assignPort: () => void;
   sketchOpen: boolean; devices: Device[]; inventoryLoaded: boolean; assigned?: string; setAssigned: (uid?: string) => void;
   espState: EspState; warnings: string[]; boardName: string; openBoards: () => void; monitorOpen: boolean; toggleMonitor: () => void;
 }) {
   const assignedDevice = devices.find(device => device.uid === assigned);
   const [tone, text] = espBadge[assigned ? espState : "none"];
+  const pair = pairs.find(({ monitor, flash }) => monitor.address === portAddress || flash.address === portAddress) ?? (portAddress ? undefined : pairs[0]);
+  const role = (address: string) => pairs.some(({ monitor }) => monitor.address === address) ? ` · ${t("Monitor")}`
+    : pairs.some(({ flash }) => flash.address === address) ? ` · ${t("Flashen")}` : "";
   return <aside id="connection-panel" className="side-panel" aria-label={t("Verbindung")}>
     <div className="side-head"><h2>{t("Verbindung")}</h2></div>
     <section className="side-section">
@@ -40,7 +44,7 @@ export function ConnectionPanel({
             {ports.map(entry => {
               const device = deviceAt(entry);
               return <option key={entry.address} value={entry.address}>
-                {device ? `${entry.address} · ${device.name}` : entry.protocol_label.includes("USB") ? `${entry.address} · USB` : entry.address}
+                {device ? `${entry.address} · ${device.name}` : entry.protocol_label.includes("USB") ? `${entry.address} · USB` : entry.address}{role(entry.address)}
               </option>;
             })}
           </select>
@@ -49,6 +53,14 @@ export function ConnectionPanel({
           </button>
         </div>
       </label>
+      {pair && <div className="port-pair" role="group" aria-label={t("Ein Board mit zwei Anschlüssen")}>
+        <span className="field-label" title={pair.registered ? t("Beide Anschlüsse gehören zum selben registrierten Gerät")
+          : t("Erkannt, weil beide am selben USB-Hub hängen. An einem externen Hub können es auch zwei Boards sein.")}>{t("Ein Board mit zwei Anschlüssen")}</span>
+        {([["terminal", pair.monitor, "Serieller Monitor"], ["upload", pair.flash, "Flashen"]] as const).map(([icon, entry, label]) =>
+          <button key={entry.address} aria-pressed={entry.address === portAddress} disabled={busy || usbActive} onClick={() => setPortAddress(entry.address)}>
+            <Icon name={icon} size={16} /><span>{t(label)}</span><small>{entry.address}</small>
+          </button>)}
+      </div>}
       <div className="button-row">
         <button className={usbActive ? "danger" : "primary"} disabled={busy || (!portAddress && !usbActive)} onClick={toggleUsb}>
           <Icon name="link" size={16} />{usbActive ? t("Trennen") : t("Verbinden")}

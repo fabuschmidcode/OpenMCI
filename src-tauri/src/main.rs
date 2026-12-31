@@ -710,7 +710,7 @@ fn validate_probe_port(
 }
 
 fn read_base_mac(port: SerialPort, baseline: Option<Vec<String>>) -> Result<EspIdentity, String> {
-    let tool = std::env::var_os("CORE_STUDIO_ESPTOOL")
+    let tool = std::env::var_os("OPENMCI_ESPTOOL")
         .ok_or("esptool fehlt. Starte OpenMCI mit dem lokalen Starter oder trage die Adresse von Hand ein.")?;
     validate_probe_port(&serial_ports()?, &port, baseline.as_deref())?;
     let output = hidden_command(tool)
@@ -1084,7 +1084,7 @@ mod tests {
     fn live_discovery_rejects_a_missing_port_before_upload() {
         assert!(installed_core_version("esp32:esp32").unwrap().is_some());
         let port = SerialPort {
-            address: "CoreStudio-NoSuchPort".into(),
+            address: "OpenMCI-NoSuchPort".into(),
             protocol: "serial".into(),
             label: String::new(),
             hardware_id: String::new(),
@@ -1336,7 +1336,7 @@ fn main() {
     }
     let context = tauri::generate_context!();
     toolchain::configure_startup(&context);
-    // `core-studio.exe "<folder or sketch>"` opens that path, see start.rs.
+    // `OpenMCI.exe "<folder or sketch>"` opens that path, see start.rs.
     let cwd = std::env::current_dir().unwrap_or_default();
     let start_path = std::sync::Arc::new(start::StartPath::new(start::requested(std::env::args_os(), &cwd)));
     let mut builder = tauri::Builder::default();
@@ -1452,6 +1452,7 @@ fn main() {
             live::read_live_pins,
             live::close_live_pins,
             live::control_live_output,
+            live::send_live_text,
             live::flash_live_test,
             project_settings,
             save_project_settings,

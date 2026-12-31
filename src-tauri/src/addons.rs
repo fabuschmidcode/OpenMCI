@@ -70,7 +70,7 @@ static INSTALL: Mutex<()> = Mutex::new(());
 
 /// `<tools folder>/addons`.
 fn home() -> Result<PathBuf, String> {
-    std::env::var_os("CORE_STUDIO_TOOLCHAIN")
+    std::env::var_os("OPENMCI_TOOLCHAIN")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("ch.corestudio.desktop").join("toolchain"))

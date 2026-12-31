@@ -140,6 +140,8 @@ let devices: Args[] = [
 ];
 const ports = [
   { address: "COM5", label: "COM5", protocol_label: "Serial Port (USB)", properties: { vid: "0x303A", pid: "0x1001", serialNumber: "84FCE601ABCD" } },
+  { address: "COM18", label: "COM18", protocol_label: "Serial Port (USB)", properties: { vid: "0x303A", pid: "0x1001", serialNumber: "3C8427000001", usbHub: "0029" } },
+  { address: "COM19", label: "COM19", protocol_label: "Serial Port (USB)", properties: { vid: "0x1A86", pid: "0x55D3", serialNumber: "5734000001", usbHub: "0029" } },
   { address: "COM7", label: "COM7", protocol_label: "Serial Port (USB)", properties: { vid: "0x10C4", pid: "0xEA60", serialNumber: "0001" } },
 ];
 const idfMain = `#include <stdio.h>
@@ -396,6 +398,7 @@ async function command(cmd: string, args: Args): Promise<unknown> {
       return null;
     }
     case "open_live_pins": case "close_live_pins": return null;
+    case "send_live_text": await delay(50); busLines.push(`Echo: ${JSON.stringify(args.text)}`); return null;
     case "read_live_pins": {
       await delay(250);
       tick++;
@@ -424,7 +427,7 @@ async function command(cmd: string, args: Args): Promise<unknown> {
       return ok === cancel ? (window.alert(String(args.message)), ok) : window.confirm(String(args.message)) ? ok : cancel;
     }
     // In the console, claudeCall("status") plays a call of Claude Code and shows the answer.
-    case "claude_access": return "C:\\OpenMCI\\core-studio.exe";
+    case "claude_access": return "C:\\OpenMCI\\OpenMCI.exe";
     case "claude_reply": claudeCalls.get(args.id)?.(args); claudeCalls.delete(args.id); return null;
     case "plugin:app|version": return "0.7.0";
     case "plugin:dialog|open": return senderPath;

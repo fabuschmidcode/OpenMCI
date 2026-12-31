@@ -79,7 +79,7 @@ fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         return Ok(path.clone());
     }
     let candidates = root_candidates(
-        std::env::var_os("CORE_STUDIO_PROJECTS").map(PathBuf::from),
+        std::env::var_os("OPENMCI_PROJECTS").map(PathBuf::from),
         std::env::current_exe().ok().as_deref(),
         app.path().document_dir().ok(),
     );
@@ -1214,7 +1214,7 @@ mod tests {
     fn the_library_sits_next_to_the_app_but_never_in_a_build_folder() {
         let installed = root_candidates(
             None,
-            Some(Path::new("/apps/OpenMCI/core-studio.exe")),
+            Some(Path::new("/apps/OpenMCI/OpenMCI.exe")),
             Some("/home/docs".into()),
         );
         assert_eq!(
@@ -1226,7 +1226,7 @@ mod tests {
         );
         let development = root_candidates(
             None,
-            Some(Path::new("/repo/src-tauri/target/release/core-studio.exe")),
+            Some(Path::new("/repo/src-tauri/target/release/OpenMCI.exe")),
             None,
         );
         assert_eq!(development, [PathBuf::from("/repo/Projekte")]);

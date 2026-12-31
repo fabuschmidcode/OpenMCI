@@ -28,7 +28,7 @@
 
 ## 3. Dezember 2026
 
-- **Umzug.** Das Projekt liegt jetzt unter `S:\05 Projekte\05 ESP IDE` mit vollständigem Git-Verlauf und lokaler Toolchain. Der Graph `graphify-out/` ist nicht im Git.
+- **Umzug.** Das Projekt liegt jetzt unter `S:\05 Projekte\05 OpenMCI` mit vollständigem Git-Verlauf und lokaler Toolchain. Der Graph `graphify-out/` ist nicht im Git.
 - **Geräteliste als Datei.** Das Inventar liegt in `devices.json` im App-Datenordner, mit Konfliktschutz. Die bisherigen fünf Geräte wurden beim ersten Start aus dem WebView-Speicher übernommen (geprüft).
 - **Fester ESP pro Sketch.** `core-studio.json` kennt das optionale Feld `device`. Der Upload folgt dem Port dieses ESP und warnt bei einem anderen registrierten ESP. Die Portwahl-Logik ist in `src/device-target.ts` getestet.
 - **P-Touch-Etikett.** PNG-Export für 9–24 mm Band bei 180 dpi. Masse, Kürzen, Escaping und MAC-Kurzform sind getestet. Den Druck im P-touch Editor habe ich nicht geprüft.
@@ -52,8 +52,8 @@
 
 ## 5. Dezember 2026
 
-- **P0.5 · Parallele Arduino-Umgebungen.** Neben der Standard-Umgebung erkennt OpenMCI weitere Umgebungen unter `.toolchain/envs/<Name>/` (eigene `cli/arduino-cli.exe` und eigener `data`-Ordner, Bibliotheken bleiben gemeinsam). Ein Build mit Versionsbindung nimmt die erste passende Umgebung. Ohne Bindung bleibt alles wie bisher. Das Manifest speichert die Umgebung (`tool_environment`), Upload und Wiederherstellung flashen mit derselben. Der Starter setzt `CORE_STUDIO_TOOLCHAIN`, sobald `envs` existiert.
-- **P0.5 · ESP-IDF-Gerüst.** `core-studio.json` kennt `framework` (`esp-idf`) und `idfVersion`. Beide Felder werden für Arduino-Projekte nicht geschrieben. `idf.rs` findet mehrere ESP-IDF-Versionen nebeneinander (`CORE_STUDIO_IDF_ROOT`, `IDF_PATH`, `C:\Espressif\frameworks`) und wählt nach `idfVersion`. Ausserdem erkennt es IDF-Projekte, baut mit `idf.py` und flasht über esptool mit `flash_args`. `build_and_archive_idf` archiviert die Abbilder mit Unterordnern und SHA-256.
+- **P0.5 · Parallele Arduino-Umgebungen.** Neben der Standard-Umgebung erkennt OpenMCI weitere Umgebungen unter `.toolchain/envs/<Name>/` (eigene `cli/arduino-cli.exe` und eigener `data`-Ordner, Bibliotheken bleiben gemeinsam). Ein Build mit Versionsbindung nimmt die erste passende Umgebung. Ohne Bindung bleibt alles wie bisher. Das Manifest speichert die Umgebung (`tool_environment`), Upload und Wiederherstellung flashen mit derselben. Der Starter setzt `OPENMCI_TOOLCHAIN`, sobald `envs` existiert.
+- **P0.5 · ESP-IDF-Gerüst.** `core-studio.json` kennt `framework` (`esp-idf`) und `idfVersion`. Beide Felder werden für Arduino-Projekte nicht geschrieben. `idf.rs` findet mehrere ESP-IDF-Versionen nebeneinander (`OPENMCI_IDF_ROOT`, `IDF_PATH`, `C:\Espressif\frameworks`) und wählt nach `idfVersion`. Ausserdem erkennt es IDF-Projekte, baut mit `idf.py` und flasht über esptool mit `flash_args`. `build_and_archive_idf` archiviert die Abbilder mit Unterordnern und SHA-256.
   - Offen: Oberfläche zum Anlegen und Öffnen von IDF-Projekten, Wiederherstellung von IDF-Builds und Live-Test mit IDF.
 - **Verifikation.**
   - Getestet: 37 Rust-Standardtests (neu: Umgebungswahl, Befehlsumgebung, IDF-Versionen und Projektordner, Befehlszusammenbau, `flash_args`, IDF-Archiv, Framework-Feld). Dazu die echten Uno-/XIAO-Archiv- und Compilertests, 32 JS-Tests, TypeScript und der Windows-Release-Build.
@@ -99,7 +99,7 @@
 - **Verifikation.** 40 Rust- und 46 JS-Tests, Clippy, TypeScript und Release-Build. Die echte Portliste dieses PCs zeigt jetzt die Seriennummern von drei eingesteckten ESP32-S3; der Abgleich mit der echten Geräteliste erkennt zwei davon. Der Ablauf «Alle hochladen» ist nur in der Browser-Vorschau mit Beispieldaten bedient. Es wurde kein Board geflasht.
 
 - **Projektbibliothek.** OpenMCI verwaltet einen eigenen Ordner `Projekte` und fragt beim Anlegen nicht mehr nach einem Speicherort.
-  - **Ort.** Neben der App. Bei einem Start aus `src-tauri/target/…` liegt er im Projektstamm (`Projekte/`, von Git ausgenommen). Ist der Ort nicht beschreibbar, nimmt OpenMCI `Dokumente\OpenMCI\Projekte`. `CORE_STUDIO_PROJECTS` legt einen anderen Ordner fest.
+  - **Ort.** Neben der App. Bei einem Start aus `src-tauri/target/…` liegt er im Projektstamm (`Projekte/`, von Git ausgenommen). Ist der Ort nicht beschreibbar, nimmt OpenMCI `Dokumente\OpenMCI\Projekte`. `OPENMCI_PROJECTS` legt einen anderen Ordner fest.
   - **Aufbau.** `Projekte/<Projekt>/Sketches/<Sketch>/<Sketch>.ino` und `Projekte/<Projekt>/Versionen/<Version>/` (Kopie aller Sketches plus `version.json`). Ein Projektordner enthält damit alles und lässt sich als Ganzes sichern.
   - **Bedienung.** «Neu» öffnet einen Dialog für Projekt und Sketchname. Umlaute und Leerzeichen im Sketchnamen werden umgeschrieben (`Empfänger` → `Empfaenger`). Ein vorhandener Sketch lässt sich in ein Projekt kopieren. Die Startseite zeigt die Projekte. Projekte und Sketches lassen sich löschen; sie landen in `Projekte/.Papierkorb`.
   - **Verlauf.** Versionen heissen automatisch V1, V2, … mit freiwilliger Notiz. Die Zeitleiste zeigt pro Version, welcher Sketch sich um wie viele Zeilen geändert hat, und oben den aktuellen Stand gegenüber der letzten Version. Ein Klick auf einen Sketch zeigt die geänderten Zeilen. Zurückgehen (alle oder ein Sketch) und «Als neues Projekt» bleiben.
@@ -126,7 +126,7 @@
 
 - **Werkzeuge einrichten.** Die installierte App braucht den Starter nicht mehr.
   - **Installer.** Das NSIS-Paket enthält das Arduino CLI 1.6.0 mit Lizenz (`tools/`).
-  - **Start.** Ohne Starter-Variablen zeigt OpenMCI auf `%LOCALAPPDATA%\ch.corestudio.desktop\toolchain` (`CORE_STUDIO_TOOLS_HOME` legt einen anderen Ordner fest). Ausserdem setzt es die Espressif-Paketquelle und, falls vorhanden, das neuste esptool. Die Reihenfolge ist Starter → mitgeliefert → PATH (`toolchain::configure_startup`, läuft vor dem Start von Tauri).
+  - **Start.** Ohne Starter-Variablen zeigt OpenMCI auf `%LOCALAPPDATA%\ch.corestudio.desktop\toolchain` (`OPENMCI_TOOLS_HOME` legt einen anderen Ordner fest). Ausserdem setzt es die Espressif-Paketquelle und, falls vorhanden, das neuste esptool. Die Reihenfolge ist Starter → mitgeliefert → PATH (`toolchain::configure_startup`, läuft vor dem Start von Tauri).
   - **Seite.** «Werkzeuge einrichten» (`src/pages/SetupPage.tsx`, `src-tauri/src/setup.rs`) zeigt CLI, ESP32, esptool, Leerzeichen-Korrektur und AVR. Auf Klick lädt sie Paketlisten, `esp32:esp32@4.0.0` und/oder `arduino:avr` und den Bibliothekskatalog und setzt die Korrektur in `platform.local.txt`. Die Ausgabe erscheint live.
   - **Hinweise.** Die Startseite weist auf fehlende Werkzeuge hin. Auf der Boards-Seite gibt es einen Knopf. «Kompilieren» nennt im Tooltip das fehlende Paket.
   - Offen: Abbrechen während des Downloads, Signatur des Installers, USB-Treiber für Klon-Boards.
@@ -188,11 +188,11 @@ Alles unten ist ohne Board gebaut. Am Gerät ist davon nichts geprüft.
 
 - **Echte App und Installer geprüft (0.6.2).** Code wurde dabei nicht geändert.
 - **Verifikation.** `npm run check` (TypeScript, JS-Tests, 100 Rust-Tests, Clippy), Release-Build und NSIS-Installer (20,7 MB).
-  - In der gebauten App mit echter Maus und Tastatur bedient, in einem Test-Projektordner (`CORE_STUDIO_PROJECTS`): Ordner anlegen, Projekt auf einen Ordner ziehen, Ordner duplizieren und umbenennen, gesperrtes Löschen bei gefülltem Ordner, Projekt über das Menü löschen (mit Rückfrage), Titelbild über den Dateidialog wählen und anzeigen, Warnung beim Schliessen mit ungespeicherten Änderungen, Kompilieren für XIAO ESP32-S3 über die lokale Toolchain («Build erfolgreich»).
+  - In der gebauten App mit echter Maus und Tastatur bedient, in einem Test-Projektordner (`OPENMCI_PROJECTS`): Ordner anlegen, Projekt auf einen Ordner ziehen, Ordner duplizieren und umbenennen, gesperrtes Löschen bei gefülltem Ordner, Projekt über das Menü löschen (mit Rückfrage), Titelbild über den Dateidialog wählen und anzeigen, Warnung beim Schliessen mit ungespeicherten Änderungen, Kompilieren für XIAO ESP32-S3 über die lokale Toolchain («Build erfolgreich»).
   - Installer still (`/S`) über eine vorhandene Installation ausgeführt: Programm und `tools/arduino-cli.exe` (1.6.0) liegen in `%LOCALAPPDATA%\OpenMCI`, der Eintrag unter «Apps» stimmt, die installierte App startet und schliesst sauber.
 - **Aufgefallen.**
   - Der Installer ersetzt die Verknüpfungen «OpenMCI» im Startmenü und auf dem Desktop. Wer dort den Starter `Start-OpenMCI.cmd` verknüpft hat, verliert ihn.
-  - Als Herausgeber steht unter «Apps» «corestudio» (aus der Kennung abgeleitet; `bundle.publisher` ist nicht gesetzt).
+  - Als Herausgeber steht unter «Apps» «corestudio» (aus der Kennung abgeleitet; `bundle.publisher` war nicht gesetzt). Inzwischen behoben: Herausgeber ist «Fabian Schmid».
   - Die App lässt sich mehrfach starten; zwei Fenster können dieselben Projekte öffnen.
   - Der Installer ist nicht signiert.
 - **Behoben.**
